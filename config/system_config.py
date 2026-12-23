@@ -1,0 +1,237 @@
+
+from pathlib import Path
+
+# ============================================================
+# Project paths
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+DATA_DIR = BASE_DIR / "data" / "datasets"
+MODEL_DIR = BASE_DIR / "ml" / "models"
+RESULTS_DIR = BASE_DIR / "results"
+
+for directory in (DATA_DIR, MODEL_DIR, RESULTS_DIR):
+    directory.mkdir(parents=True, exist_ok=True)
+
+
+# ============================================================
+# General simulation configuration
+# ============================================================
+
+RANDOM_SEED = 42
+
+SIMULATION_DAYS = 7
+INTERVALS_PER_DAY = 24
+SIMULATION_INTERVALS = SIMULATION_DAYS * INTERVALS_PER_DAY
+
+TIME_STEP_HOURS = 1.0
+
+FORECAST_HORIZON = 24
+
+
+# ============================================================
+# Historical dataset configuration
+# ============================================================
+
+HISTORICAL_DAYS = 90
+
+TRAIN_DAYS = 60
+VALIDATION_DAYS = 15
+TEST_DAYS = 15
+
+TRAIN_SAMPLES = TRAIN_DAYS * INTERVALS_PER_DAY
+VALIDATION_SAMPLES = VALIDATION_DAYS * INTERVALS_PER_DAY
+TEST_SAMPLES = TEST_DAYS * INTERVALS_PER_DAY
+
+TOTAL_HISTORICAL_SAMPLES = (
+    TRAIN_SAMPLES
+    + VALIDATION_SAMPLES
+    + TEST_SAMPLES
+)
+
+
+# ============================================================
+# Solar PV configuration
+# ============================================================
+
+PV_CAPACITY_KWP = 60.5
+PV_INVERTER_CAPACITY_KW = 60.0
+
+PV_SYSTEM_EFFICIENCY = 0.95
+
+
+# ============================================================
+# Battery configuration
+# ============================================================
+
+BATTERY_CAPACITY_KWH = 200.0
+
+BATTERY_MIN_ENERGY_KWH = 40.0          # 20% of the total capacity
+BATTERY_MAX_ENERGY_KWH = 200.0
+
+BATTERY_INITIAL_ENERGY_KWH = 120.0      
+
+BATTERY_MAX_CHARGE_POWER_KW = 100.0
+BATTERY_MAX_DISCHARGE_POWER_KW = 100.0
+
+BATTERY_CHARGE_EFFICIENCY = 0.95
+BATTERY_DISCHARGE_EFFICIENCY = 0.95
+
+BATTERY_DEGRADATION_COST_PER_KWH = 0.05
+
+
+# ============================================================
+# Grid configuration
+# ============================================================
+
+GRID_TRANSFORMER_CAPACITY_KVA = 100.0
+
+GRID_POWER_FACTOR = 0.85
+
+GRID_MAX_IMPORT_POWER_KW = 85.0
+
+GRID_EXPORT_ALLOWED = False
+
+
+# ============================================================
+# Diesel generator configuration
+# ============================================================
+
+GENERATOR_STANDBY_CAPACITY_KVA = 150.0
+
+GENERATOR_POWER_FACTOR = 0.80
+
+# Provisional simulation assumption, not a verified
+# manufacturer prime-rated output.
+GENERATOR_PRIME_POWER_KW = 120.0
+
+GENERATOR_MINIMUM_OUTPUT_KW = 24.0
+
+GENERATOR_MINIMUM_OUTPUT_RATIO = (
+    GENERATOR_MINIMUM_OUTPUT_KW
+    / GENERATOR_PRIME_POWER_KW
+)
+
+GENERATOR_FUEL_PRICE_PER_LITRE = 350.0
+
+GENERATOR_FUEL_CONSUMPTION_LITRES_PER_KWH = 0.30
+
+
+# ============================================================
+# EV charging infrastructure
+# ============================================================
+
+DC_CHARGER_COUNT = 1
+DC_CHARGER_OUTPUT_POWER_KW = 120.0
+DC_CHARGER_EFFICIENCY = 0.94
+
+AC_CHARGER_COUNT = 4
+AC_CHARGER_OUTPUT_POWER_KW = 11.0
+AC_CHARGER_EFFICIENCY = 0.92
+
+TOTAL_DC_CHARGING_OUTPUT_KW = (
+    DC_CHARGER_COUNT * DC_CHARGER_OUTPUT_POWER_KW
+)
+
+TOTAL_AC_CHARGING_OUTPUT_KW = (
+    AC_CHARGER_COUNT * AC_CHARGER_OUTPUT_POWER_KW
+)
+
+TOTAL_EV_CHARGING_OUTPUT_KW = (
+    TOTAL_DC_CHARGING_OUTPUT_KW
+    + TOTAL_AC_CHARGING_OUTPUT_KW
+)
+
+TOTAL_EV_BAYS = 6
+
+
+# ============================================================
+# Electricity tariff configuration
+# ============================================================
+
+# Provisional values for simulation only.
+# Replace with verified tariff assumptions before experiments.
+
+GRID_TARIFF_PEAK_PER_KWH = 0.0
+GRID_TARIFF_DAY_PER_KWH = 0.0
+GRID_TARIFF_OFF_PEAK_PER_KWH = 0.0
+
+
+# ============================================================
+# Genetic Algorithm configuration
+# ============================================================
+
+GA_POPULATION_SIZE = 100
+GA_MAX_GENERATIONS = 200
+
+GA_TOURNAMENT_SIZE = 3
+
+GA_CROSSOVER_PROBABILITY = 0.8
+GA_MUTATION_PROBABILITY = 0.1
+
+GA_ELITISM_COUNT = 2
+
+GA_STAGNATION_LIMIT = 30
+
+GA_CHROMOSOME_HOURS = 24
+GA_GENES_PER_HOUR = 6
+
+GA_CHROMOSOME_LENGTH = (
+    GA_CHROMOSOME_HOURS * GA_GENES_PER_HOUR
+)
+
+
+# ============================================================
+# Scenario-based optimisation configuration
+# ============================================================
+
+SCENARIO_COUNT = 5
+
+SCENARIO_PROBABILITY_WEIGHTS = (
+    0.20,
+    0.20,
+    0.20,
+    0.20,
+    0.20
+)
+
+
+# ============================================================
+# Fitness penalty configuration
+# ============================================================
+
+UNSERVED_EV_ENERGY_PENALTY_PER_KWH = 1000.0
+
+CONSTRAINT_VIOLATION_PENALTY = 1000000.0
+
+
+# ============================================================
+# Configuration validation
+# ============================================================
+
+def validate_configuration():
+
+    assert SIMULATION_INTERVALS == 168
+
+    assert TOTAL_HISTORICAL_SAMPLES == 2160
+
+    assert (
+        BATTERY_MIN_ENERGY_KWH
+        <= BATTERY_INITIAL_ENERGY_KWH
+        <= BATTERY_MAX_ENERGY_KWH
+    )
+
+    assert BATTERY_MAX_ENERGY_KWH == BATTERY_CAPACITY_KWH
+
+    assert GRID_MAX_IMPORT_POWER_KW <= (
+        GRID_TRANSFORMER_CAPACITY_KVA * GRID_POWER_FACTOR
+    )
+
+    assert len(SCENARIO_PROBABILITY_WEIGHTS) == SCENARIO_COUNT
+
+    assert abs(sum(SCENARIO_PROBABILITY_WEIGHTS) - 1.0) < 1e-9
+
+    assert GA_ELITISM_COUNT < GA_POPULATION_SIZE
+
+    assert GA_CHROMOSOME_LENGTH == 144
