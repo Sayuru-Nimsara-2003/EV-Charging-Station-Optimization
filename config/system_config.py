@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 # ============================================================
@@ -20,6 +19,8 @@ for directory in (DATA_DIR, MODEL_DIR, RESULTS_DIR):
 # ============================================================
 
 RANDOM_SEED = 42
+
+SIMULATION_START_DATE = "2026-01-01"
 
 SIMULATION_DAYS = 7
 INTERVALS_PER_DAY = 24
@@ -62,7 +63,7 @@ PV_SYSTEM_EFFICIENCY = 0.95
 
 
 # ============================================================
-# Battery configuration
+# Battery configuration (Currency: LKR)
 # ============================================================
 
 BATTERY_CAPACITY_KWH = 200.0
@@ -70,7 +71,7 @@ BATTERY_CAPACITY_KWH = 200.0
 BATTERY_MIN_ENERGY_KWH = 40.0          # 20% of the total capacity
 BATTERY_MAX_ENERGY_KWH = 200.0
 
-BATTERY_INITIAL_ENERGY_KWH = 120.0      
+BATTERY_INITIAL_ENERGY_KWH = 120.0
 
 BATTERY_MAX_CHARGE_POWER_KW = 100.0
 BATTERY_MAX_DISCHARGE_POWER_KW = 100.0
@@ -78,11 +79,11 @@ BATTERY_MAX_DISCHARGE_POWER_KW = 100.0
 BATTERY_CHARGE_EFFICIENCY = 0.95
 BATTERY_DISCHARGE_EFFICIENCY = 0.95
 
-BATTERY_DEGRADATION_COST_PER_KWH = 0.05
+BATTERY_DEGRADATION_COST_PER_KWH = 15.0
 
 
 # ============================================================
-# Grid configuration
+# Grid configuration (CEB / LECO 11 kV / 400 V Bulk Supply)
 # ============================================================
 
 GRID_TRANSFORMER_CAPACITY_KVA = 100.0
@@ -95,7 +96,7 @@ GRID_EXPORT_ALLOWED = False
 
 
 # ============================================================
-# Diesel generator configuration
+# Diesel generator configuration (Currency: LKR)
 # ============================================================
 
 GENERATOR_STANDBY_CAPACITY_KVA = 150.0
@@ -113,6 +114,7 @@ GENERATOR_MINIMUM_OUTPUT_RATIO = (
     / GENERATOR_PRIME_POWER_KW
 )
 
+# Simulation baseline fuel price as of 2026-01-01 (LKR/litre)
 GENERATOR_FUEL_PRICE_PER_LITRE = 350.0
 
 GENERATOR_FUEL_CONSUMPTION_LITRES_PER_KWH = 0.30
@@ -147,15 +149,24 @@ TOTAL_EV_BAYS = 6
 
 
 # ============================================================
-# Electricity tariff configuration
+# Electricity tariff configuration (PUCSL EVC-2, Currency: LKR)
 # ============================================================
+# Applicable to commercial EV charging stations > 42 kVA
+# (PUCSL Tariff Schedule effective on 2026-01-01, prior to May 2026 revision).
+# Note: PUCSL defines half-hour boundaries (18:30, 22:30, 05:30).
+# For hourly intervals (TIME_STEP_HOURS = 1.0), map hours as:
+#   - Peak:     18:00 - 22:00 (4 hours)
+#   - Day:      06:00 - 18:00 (12 hours)
+#   - Off-Peak: 22:00 - 06:00 (8 hours)
 
-# Provisional values for simulation only.
-# Replace with verified tariff assumptions before experiments.
+GRID_TARIFF_PEAK_PER_KWH = 70.0
+GRID_TARIFF_DAY_PER_KWH = 15.0
+GRID_TARIFF_OFF_PEAK_PER_KWH = 15.0
 
-GRID_TARIFF_PEAK_PER_KWH = 0.0
-GRID_TARIFF_DAY_PER_KWH = 0.0
-GRID_TARIFF_OFF_PEAK_PER_KWH = 0.0
+# Optional demand & fixed charges (LKR) for full monthly billing evaluation
+GRID_MAX_DEMAND_CHARGE_PER_KVA = 1500.0
+GRID_FIXED_CHARGE_PER_MONTH = 5000.0
+GRID_SSCL_TAX_RATE = 0.025
 
 
 # ============================================================
@@ -193,17 +204,19 @@ SCENARIO_PROBABILITY_WEIGHTS = (
     0.20,
     0.20,
     0.20,
-    0.20
+    0.20,
 )
 
 
 # ============================================================
-# Fitness penalty configuration
+# Fitness penalty configuration (Currency: LKR)
 # ============================================================
 
+# Soft penalty for unserved EV demand (~14x peak grid tariff in LKR)
 UNSERVED_EV_ENERGY_PENALTY_PER_KWH = 1000.0
 
-CONSTRAINT_VIOLATION_PENALTY = 1000000.0
+# Hard penalty for violating physical/operational bounds
+CONSTRAINT_VIOLATION_PENALTY = 1_000_000.0
 
 
 # ============================================================
@@ -228,6 +241,11 @@ def validate_configuration():
         GRID_TRANSFORMER_CAPACITY_KVA * GRID_POWER_FACTOR
     )
 
+    assert (
+        GENERATOR_PRIME_POWER_KW
+        <= GENERATOR_STANDBY_CAPACITY_KVA * GENERATOR_POWER_FACTOR
+    )
+
     assert len(SCENARIO_PROBABILITY_WEIGHTS) == SCENARIO_COUNT
 
     assert abs(sum(SCENARIO_PROBABILITY_WEIGHTS) - 1.0) < 1e-9
@@ -235,3 +253,15 @@ def validate_configuration():
     assert GA_ELITISM_COUNT < GA_POPULATION_SIZE
 
     assert GA_CHROMOSOME_LENGTH == 144
+
+    assert all(
+        tariff > 0
+        for tariff in (
+            GRID_TARIFF_PEAK_PER_KWH,
+            GRID_TARIFF_DAY_PER_KWH,
+            GRID_TARIFF_OFF_PEAK_PER_KWH,
+        )
+    )
+
+
+validate_configuration()
