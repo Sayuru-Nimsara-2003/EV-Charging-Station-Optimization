@@ -10,7 +10,6 @@ from config import system_config as cfg
 # ============================================================
 
 GENES_PER_HOUR = cfg.GA_GENES_PER_HOUR
-CHROMOSOME_LENGTH = cfg.GA_CHROMOSOME_LENGTH
 
 GENE_NAMES = [
     "grid_import_kw",
@@ -39,29 +38,33 @@ UPPER_BOUNDS = np.array([
     cfg.TOTAL_EV_CHARGING_OUTPUT_KW
 ], dtype=float)
 
+CHROMOSOME_LENGTH = (
+    cfg.GA_CHROMOSOME_HOURS * GENES_PER_HOUR
+)
+
 
 # ============================================================
 # Chromosome validation
 # ============================================================
 
 def validate_chromosome(chromosome):
-    """
-    Validate chromosome dimensions and numerical values.
-    """
-
     chromosome = np.asarray(chromosome, dtype=float)
 
     if chromosome.ndim != 1:
-        raise ValueError("Chromosome must be a one-dimensional array.")
-
-    if len(chromosome) != CHROMOSOME_LENGTH:
         raise ValueError(
-            f"Expected chromosome length {CHROMOSOME_LENGTH}, "
-            f"received {len(chromosome)}."
+            "Chromosome must be a one-dimensional array."
+        )
+
+    if len(chromosome) == 0 or len(chromosome) % GENES_PER_HOUR != 0:
+        raise ValueError(
+            f"Chromosome length must be a positive multiple "
+            f"of {GENES_PER_HOUR}."
         )
 
     if not np.all(np.isfinite(chromosome)):
-        raise ValueError("Chromosome contains non-finite values.")
+        raise ValueError(
+            "Chromosome contains non-finite values."
+        )
 
     return chromosome
 
@@ -71,24 +74,14 @@ def validate_chromosome(chromosome):
 # ============================================================
 
 def repair_chromosome(chromosome):
-    """
-    Repair a chromosome by enforcing gene bounds and
-    basic equipment operating restrictions.
-
-    Dynamic battery energy constraints and scenario-specific
-    restrictions are evaluated by the physical simulator.
-    """
-
     chromosome = validate_chromosome(chromosome).copy()
 
+    horizon_hours = len(chromosome) // GENES_PER_HOUR
+
     hourly_genes = chromosome.reshape(
-        cfg.GA_CHROMOSOME_HOURS,
+        horizon_hours,
         GENES_PER_HOUR
     )
-
-    # --------------------------------------------------------
-    # Enforce gene bounds
-    # --------------------------------------------------------
 
     hourly_genes = np.clip(
         hourly_genes,
@@ -96,43 +89,24 @@ def repair_chromosome(chromosome):
         UPPER_BOUNDS
     )
 
-    # --------------------------------------------------------
-    # Generator operating restrictions
-    # --------------------------------------------------------
-
-    for hour in range(cfg.GA_CHROMOSOME_HOURS):
+    for hour in range(horizon_hours):
 
         generator_output = hourly_genes[hour, 3]
         generator_on = int(
             hourly_genes[hour, 4] >= 0.5
         )
 
-        if generator_on == 0:
+        if generator_on == 0 or generator_output <= 0:
             hourly_genes[hour, 3] = 0.0
-
-        elif generator_output > 0:
-            hourly_genes[hour, 3] = max(
-                generator_output,
-                cfg.GENERATOR_MINIMUM_OUTPUT_KW
-            )
-
-            hourly_genes[hour, 3] = min(
-                hourly_genes[hour, 3],
-                cfg.GENERATOR_PRIME_POWER_KW
-            )
-
-        else:
             hourly_genes[hour, 4] = 0.0
 
-        hourly_genes[hour, 4] = generator_on if (
-            hourly_genes[hour, 3] > 0
-        ) else 0.0
-
-    # --------------------------------------------------------
-    # Prevent simultaneous battery charging/discharging
-    # --------------------------------------------------------
-
-    for hour in range(cfg.GA_CHROMOSOME_HOURS):
+        else:
+            hourly_genes[hour, 3] = np.clip(
+                generator_output,
+                cfg.GENERATOR_MINIMUM_OUTPUT_KW,
+                cfg.GENERATOR_PRIME_POWER_KW
+            )
+            hourly_genes[hour, 4] = 1.0
 
         charge = hourly_genes[hour, 1]
         discharge = hourly_genes[hour, 2]
@@ -151,65 +125,55 @@ def repair_chromosome(chromosome):
 # Random chromosome generation
 # ============================================================
 
-def create_random_chromosome(rng=None):
-    """
-    Generate a random feasible chromosome with respect to
-    static gene bounds and basic equipment restrictions.
-    """
+def create_random_chromosome(rng=None, horizon_hours=None):
 
     if rng is None:
         rng = np.random.default_rng()
 
+    if horizon_hours is None:
+        horizon_hours = cfg.GA_CHROMOSOME_HOURS
+
+    if horizon_hours < 1:
+        raise ValueError(
+            "Optimisation horizon must be at least one hour."
+        )
+
     chromosome = np.zeros(
-        CHROMOSOME_LENGTH,
+        horizon_hours * GENES_PER_HOUR,
         dtype=float
     )
 
     hourly_genes = chromosome.reshape(
-        cfg.GA_CHROMOSOME_HOURS,
+        horizon_hours,
         GENES_PER_HOUR
     )
 
-    for hour in range(cfg.GA_CHROMOSOME_HOURS):
+    for hour in range(horizon_hours):
 
         hourly_genes[hour, 0] = rng.uniform(
             0.0,
             cfg.GRID_MAX_IMPORT_POWER_KW
         )
 
-        # Randomly choose battery charging or discharging.
         if rng.random() < 0.5:
-
             hourly_genes[hour, 1] = rng.uniform(
                 0.0,
                 cfg.BATTERY_MAX_CHARGE_POWER_KW
             )
-
             hourly_genes[hour, 2] = 0.0
-
         else:
-
             hourly_genes[hour, 1] = 0.0
-
             hourly_genes[hour, 2] = rng.uniform(
                 0.0,
                 cfg.BATTERY_MAX_DISCHARGE_POWER_KW
             )
 
-        # Generator operating decision.
         if rng.random() < 0.25:
-
             hourly_genes[hour, 4] = 1.0
-
             hourly_genes[hour, 3] = rng.uniform(
                 cfg.GENERATOR_MINIMUM_OUTPUT_KW,
                 cfg.GENERATOR_PRIME_POWER_KW
             )
-
-        else:
-
-            hourly_genes[hour, 4] = 0.0
-            hourly_genes[hour, 3] = 0.0
 
         hourly_genes[hour, 5] = rng.uniform(
             0.0,
@@ -224,15 +188,13 @@ def create_random_chromosome(rng=None):
 # ============================================================
 
 def decode_chromosome(chromosome):
-    """
-    Convert a 144-gene chromosome into the dispatch DataFrame
-    required by simulation.simulate_schedule().
-    """
 
     chromosome = repair_chromosome(chromosome)
 
+    horizon_hours = len(chromosome) // GENES_PER_HOUR
+
     hourly_genes = chromosome.reshape(
-        cfg.GA_CHROMOSOME_HOURS,
+        horizon_hours,
         GENES_PER_HOUR
     )
 
@@ -253,14 +215,10 @@ def decode_chromosome(chromosome):
 # ============================================================
 
 def encode_dispatch(dispatch_schedule):
-    """
-    Convert a dispatch DataFrame into a chromosome.
-    """
 
-    if len(dispatch_schedule) != cfg.GA_CHROMOSOME_HOURS:
+    if len(dispatch_schedule) < 1:
         raise ValueError(
-            f"Dispatch schedule must contain exactly "
-            f"{cfg.GA_CHROMOSOME_HOURS} hourly observations."
+            "Dispatch schedule must contain at least one interval."
         )
 
     missing_columns = [
@@ -286,14 +244,13 @@ def encode_dispatch(dispatch_schedule):
 # ============================================================
 
 def get_chromosome_summary(chromosome):
-    """
-    Return basic statistics for a chromosome.
-    """
 
+    chromosome = validate_chromosome(chromosome)
     dispatch = decode_chromosome(chromosome)
 
     return {
         "chromosome_length": len(chromosome),
+        "horizon_hours": len(dispatch),
         "grid_import_total_kwh": (
             dispatch["grid_import_kw"].sum()
             * cfg.TIME_STEP_HOURS

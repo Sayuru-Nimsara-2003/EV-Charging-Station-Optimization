@@ -1,4 +1,3 @@
-
 import numpy as np
 
 from config import system_config as cfg
@@ -56,19 +55,20 @@ def optimize_dispatch(
     max_generations=None,
     initial_battery_energy=None,
     random_seed=None,
-    verbose=True
+    verbose=True,
+    horizon_hours=None
 ):
     """
-    Optimise a 24-hour energy dispatch schedule using a GA.
+    Optimise an energy dispatch schedule using a GA.
+
+    Supports both normal 24-hour optimisation and
+    short-horizon emergency optimisation.
 
     Lower fitness values are better.
-
-    Returns
-    -------
-    dict
-        Best chromosome, dispatch schedule, fitness,
-        evaluation details and convergence history.
     """
+
+    if not scenarios:
+        raise ValueError("At least one scenario is required.")
 
     if population_size is None:
         population_size = cfg.GA_POPULATION_SIZE
@@ -84,6 +84,34 @@ def optimize_dispatch(
 
     if max_generations < 1:
         raise ValueError("Maximum generations must be positive.")
+
+    # --------------------------------------------------------
+    # Determine optimisation horizon
+    # --------------------------------------------------------
+
+    scenario_lengths = [
+        len(scenario)
+        for scenario in scenarios
+    ]
+
+    if len(set(scenario_lengths)) != 1:
+        raise ValueError(
+            "All scenarios must have the same number of intervals."
+        )
+
+    scenario_horizon = scenario_lengths[0]
+
+    if horizon_hours is None:
+        horizon_hours = scenario_horizon
+
+    if horizon_hours < 1:
+        raise ValueError("Planning horizon must be positive.")
+
+    if horizon_hours != scenario_horizon:
+        raise ValueError(
+            f"Planning horizon ({horizon_hours}) does not match "
+            f"scenario length ({scenario_horizon})."
+        )
 
     rng = np.random.default_rng(random_seed)
 
@@ -104,7 +132,10 @@ def optimize_dispatch(
     # --------------------------------------------------------
 
     population = [
-        create_random_chromosome(rng)
+        create_random_chromosome(
+            rng,
+            horizon_hours
+        )
         for _ in range(population_size)
     ]
 
@@ -233,7 +264,6 @@ def optimize_dispatch(
             )
 
             child1 = mutate(child1, rng)
-
             new_population.append(child1)
 
             if len(new_population) < population_size:
@@ -252,6 +282,7 @@ def optimize_dispatch(
         print("\n" + "=" * 60)
         print("GENETIC ALGORITHM COMPLETED")
         print("=" * 60)
+        print("Planning horizon:", f"{horizon_hours} hour(s)")
         print("Best fitness:", f"{best_fitness:,.2f}")
         print("Generations completed:", len(history))
         print(
@@ -269,5 +300,6 @@ def optimize_dispatch(
         "best_fitness": best_fitness,
         "best_evaluation": best_evaluation,
         "history": history,
-        "generations_completed": len(history)
+        "generations_completed": len(history),
+        "horizon_hours": horizon_hours
     }

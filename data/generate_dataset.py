@@ -2,8 +2,6 @@
 import numpy as np
 import pandas as pd
 
-from pathlib import Path
-
 from config import system_config as cfg
 
 
@@ -16,6 +14,23 @@ SIMULATION_START = "2026-04-01"
 
 OUTPUT_DIR = cfg.DATA_DIR
 
+COMPONENTS = [
+    "grid",
+    "pv_system",
+    "battery",
+    "generator",
+    "dc_charger_1",
+    "ac_charger_1",
+    "ac_charger_2",
+    "ac_charger_3",
+    "ac_charger_4"
+]
+
+AVAILABILITY_COLUMNS = {
+    component: f"{component}_available"
+    for component in COMPONENTS
+}
+
 
 # ============================================================
 # Weather generation
@@ -26,7 +41,7 @@ def generate_weather(timestamps, rng):
     count = len(timestamps)
 
     hours = timestamps.hour.to_numpy()
-    days = timestamps.dayofyear.to_numpy()
+    days = timestamps.day_of_year.to_numpy()
 
     daily_cloud = rng.uniform(0.1, 0.75, size=count // 24 + 1)
 
@@ -116,7 +131,6 @@ def generate_ev_sessions(timestamps, rng):
     hourly_arrivals = np.zeros(len(timestamps))
     hourly_active_sessions = np.zeros(len(timestamps))
 
-    # One DC connector and four AC connectors.
     connectors = {
         "DC_1": {
             "type": "DC",
@@ -137,13 +151,11 @@ def generate_ev_sessions(timestamps, rng):
 
     for t, timestamp in enumerate(timestamps):
 
-        # Release connectors when previous vehicles depart.
         for connector in connectors.values():
 
             if connector["departure"] <= t:
                 connector["departure"] = -1
 
-        # More arrivals during daytime and evening.
         hour = timestamp.hour
 
         if 6 <= hour < 10:
@@ -155,8 +167,7 @@ def generate_ev_sessions(timestamps, rng):
         else:
             arrival_rate = 0.35
 
-        # Weekend demand adjustment.
-        if timestamp.dayofweek >= 5:
+        if timestamp.day_of_week >= 5:
             arrival_rate *= 1.15
 
         arrival_count = rng.poisson(arrival_rate)
@@ -181,7 +192,6 @@ def generate_ev_sessions(timestamps, rng):
             if connector["type"] == "DC":
 
                 dwell_hours = int(rng.integers(1, 4))
-
                 vehicle_power = rng.uniform(50.0, 120.0)
 
                 max_power = min(
@@ -194,7 +204,6 @@ def generate_ev_sessions(timestamps, rng):
             else:
 
                 dwell_hours = int(rng.integers(2, 7))
-
                 vehicle_power = rng.uniform(3.7, 11.0)
 
                 max_power = min(
@@ -204,18 +213,14 @@ def generate_ev_sessions(timestamps, rng):
 
                 required_energy = rng.uniform(5.0, 35.0)
 
-            # Ensure the requested energy can be delivered
-            # within the available parking duration.
             required_energy = min(
                 required_energy,
                 max_power * dwell_hours
             )
 
             departure_index = t + dwell_hours
-
             connector["departure"] = departure_index
 
-            # Uniform reference demand across the parking window.
             hourly_energy = required_energy / dwell_hours
 
             for future_t in range(
@@ -277,42 +282,304 @@ def generate_tariff_periods(timestamps):
 
 
 # ============================================================
-# Grid availability and outage generation
+# Event generation utilities
 # ============================================================
 
-def generate_grid_availability(timestamps, rng):
+def create_event(
+    events,
+    event_id,
+    component,
+    start_time,
+    duration_hours,
+    event_type="failure",
+    announced=False,
+    reason="Unexpected component failure"
+):
 
-    availability = np.ones(len(timestamps), dtype=int)
+    if component not in COMPONENTS:
+        raise ValueError(f"Unknown component: {component}")
 
-    outage_events = []
+    if duration_hours <= 0:
+        raise ValueError("Event duration must be positive.")
 
-    # Simulate a low-frequency, random outage process.
-    for day in range(len(timestamps) // 24):
+    end_time = start_time + pd.Timedelta(
+        hours=duration_hours
+    )
 
-        if rng.random() < 0.15:
+    events.append({
+        "event_id": event_id,
+        "component": component,
+        "event_type": event_type,
+        "start_time": start_time,
+        "end_time": end_time,
+        "duration_hours": duration_hours,
+        "announced": int(announced),
+        "outage_class": (
+            "announced" if announced else "unannounced"
+        ),
+        "reason": reason
+    })
 
-            start_hour = int(rng.integers(0, 24))
 
-            duration = int(rng.integers(1, 5))
+# ============================================================
+# Deterministic simulation event schedule
+# ============================================================
 
-            start_index = day * 24 + start_hour
+def generate_simulation_events(timestamps):
 
-            end_index = min(
-                start_index + duration,
-                len(timestamps)
+    events = []
+
+    simulation_start = timestamps[0]
+    simulation_end = timestamps[-1] + pd.Timedelta(hours=1)
+
+    def add(
+        component,
+        start_offset,
+        duration,
+        announced=False,
+        reason=None
+    ):
+
+        start_time = simulation_start + pd.Timedelta(
+            hours=start_offset
+        )
+
+        end_time = start_time + pd.Timedelta(
+            hours=duration
+        )
+
+        if start_time >= simulation_end:
+            return
+
+        end_time = min(end_time, simulation_end)
+
+        actual_duration = (
+            end_time - start_time
+        ).total_seconds() / 3600
+
+        if actual_duration <= 0:
+            return
+
+        if reason is None:
+            reason = (
+                "Scheduled maintenance"
+                if announced
+                else "Unexpected component failure"
             )
 
-            availability[start_index:end_index] = 0
+        create_event(
+            events=events,
+            event_id=f"EVT_{len(events) + 1:03d}",
+            component=component,
+            start_time=start_time,
+            duration_hours=actual_duration,
+            announced=announced,
+            reason=reason
+        )
 
-            outage_events.append({
-                "outage_id": len(outage_events) + 1,
-                "start_time": timestamps[start_index],
-                "end_time": timestamps[end_index - 1]
-                + pd.Timedelta(hours=1),
-                "duration_hours": end_index - start_index
-            })
+    # Day 1: announced grid disconnection.
+    add(
+        component="grid",
+        start_offset=10,
+        duration=3,
+        announced=True,
+        reason="Scheduled grid interruption"
+    )
 
-    return availability, pd.DataFrame(outage_events)
+    # Day 2: unexpected grid outage.
+    add(
+        component="grid",
+        start_offset=35,
+        duration=2,
+        announced=False
+    )
+
+    # Day 3: announced PV system maintenance.
+    add(
+        component="pv_system",
+        start_offset=58,
+        duration=4,
+        announced=True,
+        reason="Scheduled PV system maintenance"
+    )
+
+    # Day 4: announced battery disconnection.
+    add(
+        component="battery",
+        start_offset=80,
+        duration=3,
+        announced=True,
+        reason="Scheduled battery maintenance"
+    )
+
+    # Day 5: unexpected generator failure.
+    add(
+        component="generator",
+        start_offset=105,
+        duration=4,
+        announced=False
+    )
+
+    # Day 6: announced DC charger disconnection.
+    add(
+        component="dc_charger_1",
+        start_offset=125,
+        duration=5,
+        announced=True,
+        reason="Scheduled DC charger maintenance"
+    )
+
+    # Day 6: unexpected AC charger failure.
+    add(
+        component="ac_charger_2",
+        start_offset=127,
+        duration=3,
+        announced=False
+    )
+
+    # Day 7: announced AC charger disconnection.
+    add(
+        component="ac_charger_4",
+        start_offset=151,
+        duration=4,
+        announced=True,
+        reason="Scheduled AC charger maintenance"
+    )
+
+    events_df = pd.DataFrame(events)
+
+    if not events_df.empty:
+
+        events_df = events_df.sort_values(
+            ["start_time", "component"]
+        ).reset_index(drop=True)
+
+        events_df["event_id"] = [
+            f"EVT_{i + 1:03d}"
+            for i in range(len(events_df))
+        ]
+
+    return events_df
+
+
+# ============================================================
+# Announced disconnection schedule
+# ============================================================
+
+def generate_announced_schedule(events):
+
+    columns = [
+        "event_id",
+        "component",
+        "disconnection_time",
+        "announced",
+        "reason"
+    ]
+
+    if events.empty:
+        return pd.DataFrame(columns=columns)
+
+    announced_events = events.loc[
+        events["announced"] == 1
+    ].copy()
+
+    if announced_events.empty:
+        return pd.DataFrame(columns=columns)
+
+    schedule = pd.DataFrame({
+        "event_id": announced_events["event_id"],
+        "component": announced_events["component"],
+        "disconnection_time": announced_events["start_time"],
+        "announced": announced_events["announced"],
+        "reason": announced_events["reason"]
+    })
+
+    return schedule.sort_values(
+        "disconnection_time"
+    ).reset_index(drop=True)
+
+
+# ============================================================
+# Availability generation from actual event schedule
+# ============================================================
+
+def generate_availability(timestamps, events):
+
+    availability = pd.DataFrame(
+        1,
+        index=range(len(timestamps)),
+        columns=list(AVAILABILITY_COLUMNS.values()),
+        dtype=int
+    )
+
+    if events.empty:
+        return availability
+
+    for _, event in events.iterrows():
+
+        component = event["component"]
+
+        column = AVAILABILITY_COLUMNS[component]
+
+        start_time = event["start_time"]
+        end_time = event["end_time"]
+
+        affected = (
+            (timestamps >= start_time)
+            & (timestamps < end_time)
+        )
+
+        availability.loc[affected, column] = 0
+
+    return availability
+
+
+# ============================================================
+# Actual event log with restoration events
+# ============================================================
+
+def expand_event_log(events):
+
+    columns = [
+        "event_id",
+        "component",
+        "event_type",
+        "event_time",
+        "announced",
+        "outage_class",
+        "reason"
+    ]
+
+    if events.empty:
+        return pd.DataFrame(columns=columns)
+
+    records = []
+
+    for _, event in events.iterrows():
+
+        records.append({
+            "event_id": event["event_id"],
+            "component": event["component"],
+            "event_type": "failure",
+            "event_time": event["start_time"],
+            "announced": event["announced"],
+            "outage_class": event["outage_class"],
+            "reason": event["reason"]
+        })
+
+        records.append({
+            "event_id": event["event_id"],
+            "component": event["component"],
+            "event_type": "recovery",
+            "event_time": event["end_time"],
+            "announced": event["announced"],
+            "outage_class": event["outage_class"],
+            "reason": "Actual availability restored"
+        })
+
+    return pd.DataFrame(records).sort_values(
+        "event_time"
+    ).reset_index(drop=True)
 
 
 # ============================================================
@@ -347,22 +614,30 @@ def generate_dataset(
 
     tariff_periods = generate_tariff_periods(timestamps)
 
-    grid_available = np.ones(len(timestamps), dtype=int)
+    availability = pd.DataFrame(
+        1,
+        index=range(len(timestamps)),
+        columns=list(AVAILABILITY_COLUMNS.values()),
+        dtype=int
+    )
 
-    outage_events = pd.DataFrame()
+    events = pd.DataFrame()
 
     if include_outages:
 
-        grid_available, outage_events = (
-            generate_grid_availability(timestamps, rng)
+        events = generate_simulation_events(timestamps)
+
+        availability = generate_availability(
+            timestamps,
+            events
         )
 
     hourly_data = pd.DataFrame({
         "timestamp": timestamps,
         "hour": timestamps.hour,
-        "day_of_week": timestamps.dayofweek,
-        "day_of_year": timestamps.dayofyear,
-        "is_weekend": (timestamps.dayofweek >= 5).astype(int),
+        "day_of_week": timestamps.day_of_week,
+        "day_of_year": timestamps.day_of_year,
+        "is_weekend": (timestamps.day_of_week >= 5).astype(int),
         "tariff_period": tariff_periods,
         "solar_irradiance_wm2": weather["solar_irradiance_wm2"],
         "cloud_cover": weather["cloud_cover"],
@@ -371,10 +646,14 @@ def generate_dataset(
         "ev_demand_kwh": ev_demand,
         "ev_arrivals": ev_arrivals,
         "active_ev_sessions": active_sessions,
-        "grid_available": grid_available
     })
 
-    return hourly_data, sessions, outage_events
+    hourly_data = pd.concat(
+        [hourly_data, availability],
+        axis=1
+    )
+
+    return hourly_data, sessions, events
 
 
 # ============================================================
@@ -406,13 +685,15 @@ def main():
 
     print("\nGenerating independent simulation dataset...")
 
-    simulation_data, simulation_sessions, outage_events = (
-        generate_dataset(
-            start_date=SIMULATION_START,
-            number_of_days=cfg.SIMULATION_DAYS,
-            random_seed=cfg.RANDOM_SEED + 1,
-            include_outages=True
-        )
+    (
+        simulation_data,
+        simulation_sessions,
+        simulation_events
+    ) = generate_dataset(
+        start_date=SIMULATION_START,
+        number_of_days=cfg.SIMULATION_DAYS,
+        random_seed=cfg.RANDOM_SEED + 1,
+        include_outages=True
     )
 
     simulation_path = OUTPUT_DIR / "simulation_hourly.csv"
@@ -429,10 +710,32 @@ def main():
         index=False
     )
 
-    outage_path = OUTPUT_DIR / "simulation_outages.csv"
+    event_path = OUTPUT_DIR / "simulation_events.csv"
 
-    outage_events.to_csv(
-        outage_path,
+    simulation_events.to_csv(
+        event_path,
+        index=False
+    )
+
+    announcement_schedule = generate_announced_schedule(
+        simulation_events
+    )
+
+    announcement_path = (
+        OUTPUT_DIR / "simulation_announcements.csv"
+    )
+
+    announcement_schedule.to_csv(
+        announcement_path,
+        index=False
+    )
+
+    event_log = expand_event_log(simulation_events)
+
+    event_log_path = OUTPUT_DIR / "simulation_event_log.csv"
+
+    event_log.to_csv(
+        event_log_path,
         index=False
     )
 
@@ -442,8 +745,40 @@ def main():
     print(f"EV sessions saved: {sessions_path}")
     print(f"Total EV sessions: {len(simulation_sessions)}")
 
-    print(f"Outage events saved: {outage_path}")
-    print(f"Total outage events: {len(outage_events)}")
+    print(f"Actual event history saved: {event_path}")
+    print(f"Total failure intervals: {len(simulation_events)}")
+
+    print(f"Announced schedule saved: {announcement_path}")
+    print(f"Total announced disconnections: {len(announcement_schedule)}")
+
+    print(f"Actual event log saved: {event_log_path}")
+    print(f"Total event transitions: {len(event_log)}")
+
+    print("\nAnnounced disconnections:")
+
+    if announcement_schedule.empty:
+        print("No announced disconnections.")
+    else:
+        for _, event in announcement_schedule.iterrows():
+            print(
+                f"{event['event_id']}: "
+                f"{event['component']} at "
+                f"{event['disconnection_time']}"
+            )
+
+    print("\nComponent availability:")
+
+    for column in AVAILABILITY_COLUMNS.values():
+
+        if column in simulation_data.columns:
+
+            unavailable = int(
+                (simulation_data[column] == 0).sum()
+            )
+
+            print(
+                f"{column}: {unavailable} unavailable hours"
+            )
 
     print("\nDataset generation completed.")
 

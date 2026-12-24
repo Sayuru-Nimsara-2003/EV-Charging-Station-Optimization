@@ -22,10 +22,72 @@ SCENARIO_FACTORS = [
     (1.0, 1.2)    # Nominal solar, high EV demand
 ]
 
-SCENARIO_WEIGHTS = np.full(
-    len(SCENARIO_FACTORS),
-    1.0 / len(SCENARIO_FACTORS)
+SCENARIO_WEIGHTS = np.asarray(
+    cfg.SCENARIO_PROBABILITY_WEIGHTS,
+    dtype=float
 )
+
+if len(SCENARIO_WEIGHTS) != len(SCENARIO_FACTORS):
+    raise ValueError(
+        "The number of scenario weights must match "
+        "the number of scenario factors."
+    )
+
+if not np.isfinite(SCENARIO_WEIGHTS).all():
+    raise ValueError("Scenario weights must be finite.")
+
+if (SCENARIO_WEIGHTS < 0).any():
+    raise ValueError("Scenario weights cannot be negative.")
+
+if not np.isclose(SCENARIO_WEIGHTS.sum(), 1.0):
+    raise ValueError("Scenario weights must sum to 1.")
+
+
+# ============================================================
+# Component availability configuration
+# ============================================================
+
+AVAILABILITY_COLUMNS = [
+    "grid_available",
+    "pv_system_available",
+    "battery_available",
+    "generator_available",
+    "dc_charger_1_available"
+]
+
+AVAILABILITY_COLUMNS.extend(
+    f"ac_charger_{index}_available"
+    for index in range(1, cfg.AC_CHARGER_COUNT + 1)
+)
+
+
+def validate_availability(data):
+    """
+    Validate component availability flags.
+
+    Availability must contain only binary values:
+    1 = available
+    0 = unavailable
+    """
+
+    for column in AVAILABILITY_COLUMNS:
+
+        if column not in data.columns:
+            continue
+
+        values = data[column].to_numpy(dtype=float)
+
+        if not np.isfinite(values).all():
+            raise ValueError(
+                f"Availability column '{column}' contains "
+                "missing or invalid values."
+            )
+
+        if not np.isin(values, [0.0, 1.0]).all():
+            raise ValueError(
+                f"Availability column '{column}' must "
+                "contain only 0 or 1."
+            )
 
 
 # ============================================================
@@ -35,28 +97,35 @@ SCENARIO_WEIGHTS = np.full(
 def create_forecast_scenarios(
     forecast,
     tariff_periods,
-    grid_availability=None
+    grid_availability=None,
+    component_availability=None
 ):
     """
-    Generate five operating scenarios from the ML forecast.
+    Generate operating scenarios from an ML forecast.
+
+    Every scenario includes the current and forecast component
+    availability conditions.
+
+    Supports any positive planning horizon. The main controller
+    will use a 24-hour horizon for normal and failure operation.
 
     Parameters
     ----------
-    forecast : pd.DataFrame
-        Output of forecast_next_24_hours().
+    forecast : pandas.DataFrame
+        Contains timestamp, solar_generation_forecast_kwh
+        and ev_demand_forecast_kwh.
 
-    tariff_periods : list or array
+    tariff_periods : array-like
         Tariff period for each forecast interval.
 
-    grid_availability : list or array, optional
-        Grid availability for each interval.
-        Defaults to grid available for all intervals.
+    grid_availability : array-like, optional
+        Legacy grid-only availability input.
 
-    Returns
-    -------
-    list
-        Five scenario DataFrames compatible with the
-        physical energy simulator.
+    component_availability : pandas.DataFrame, optional
+        Availability information for grid, PV, battery,
+        generator and individual chargers.
+
+        Missing component columns default to available.
     """
 
     required_columns = [
@@ -77,33 +146,110 @@ def create_forecast_scenarios(
 
     forecast = forecast.reset_index(drop=True).copy()
 
-    if len(forecast) != cfg.FORECAST_HORIZON:
-        raise ValueError(
-            f"Expected {cfg.FORECAST_HORIZON} forecast rows, "
-            f"received {len(forecast)}."
-        )
+    if len(forecast) < 1:
+        raise ValueError("Forecast must contain at least one row.")
+
+    horizon = len(forecast)
 
     tariff_periods = np.asarray(tariff_periods)
 
-    if len(tariff_periods) != len(forecast):
+    if len(tariff_periods) != horizon:
         raise ValueError(
             "Tariff periods must match the forecast length."
         )
 
-    if grid_availability is None:
-        grid_availability = np.ones(len(forecast), dtype=int)
+    # --------------------------------------------------------
+    # Component availability
+    # --------------------------------------------------------
+
+    if component_availability is None:
+
+        availability = pd.DataFrame(
+            1,
+            index=range(horizon),
+            columns=AVAILABILITY_COLUMNS,
+            dtype=int
+        )
+
     else:
-        grid_availability = np.asarray(grid_availability)
 
-    if len(grid_availability) != len(forecast):
-        raise ValueError(
-            "Grid availability must match the forecast length."
+        if not isinstance(
+            component_availability,
+            pd.DataFrame
+        ):
+            raise TypeError(
+                "component_availability must be a DataFrame."
+            )
+
+        availability = (
+            component_availability
+            .reset_index(drop=True)
+            .copy()
         )
 
-    if not np.isin(grid_availability, [0, 1]).all():
-        raise ValueError(
-            "Grid availability values must be 0 or 1."
+        if len(availability) != horizon:
+            raise ValueError(
+                "Component availability must match "
+                "the forecast length."
+            )
+
+        if "timestamp" in availability.columns:
+
+            availability_timestamps = pd.to_datetime(
+                availability["timestamp"]
+            ).reset_index(drop=True)
+
+            forecast_timestamps = pd.to_datetime(
+                forecast["timestamp"]
+            ).reset_index(drop=True)
+
+            if not availability_timestamps.equals(
+                forecast_timestamps
+            ):
+                raise ValueError(
+                    "Component availability timestamps "
+                    "do not match forecast timestamps."
+                )
+
+        for column in AVAILABILITY_COLUMNS:
+
+            if column not in availability.columns:
+                availability[column] = 1
+
+        availability = availability[
+            AVAILABILITY_COLUMNS
+        ].copy()
+
+    # Preserve compatibility with the previous grid-only argument.
+    if grid_availability is not None:
+
+        grid_availability = np.asarray(
+            grid_availability
         )
+
+        if len(grid_availability) != horizon:
+            raise ValueError(
+                "Grid availability must match the forecast length."
+            )
+
+        if not np.isfinite(
+            grid_availability.astype(float)
+        ).all() or not np.isin(
+            grid_availability, [0, 1]
+        ).all():
+            raise ValueError(
+                "Grid availability values must be 0 or 1."
+            )
+
+        availability["grid_available"] = (
+            grid_availability.astype(int)
+        )
+
+    validate_availability(availability)
+
+    # --------------------------------------------------------
+    # Forecast validation
+    # --------------------------------------------------------
 
     solar_base = forecast[
         "solar_generation_forecast_kwh"
@@ -114,42 +260,61 @@ def create_forecast_scenarios(
     ].to_numpy(dtype=float)
 
     if not np.isfinite(solar_base).all():
-        raise ValueError("Solar forecast contains invalid values.")
+        raise ValueError(
+            "Solar forecast contains invalid values."
+        )
 
     if not np.isfinite(ev_base).all():
-        raise ValueError("EV forecast contains invalid values.")
+        raise ValueError(
+            "EV forecast contains invalid values."
+        )
 
     if (solar_base < 0).any() or (ev_base < 0).any():
-        raise ValueError("Forecast energy values cannot be negative.")
+        raise ValueError(
+            "Forecast energy values cannot be negative."
+        )
 
     solar_capacity = (
-        cfg.PV_INVERTER_CAPACITY_KW * cfg.TIME_STEP_HOURS
+        cfg.PV_INVERTER_CAPACITY_KW
+        * cfg.TIME_STEP_HOURS
     )
 
-    ev_capacity = (
-        cfg.TOTAL_EV_CHARGING_OUTPUT_KW * cfg.TIME_STEP_HOURS
-    )
+    if cfg.TIME_STEP_HOURS <= 0:
+        raise ValueError(
+            "Simulation time step must be positive."
+        )
+
+    # --------------------------------------------------------
+    # Generate scenarios
+    # --------------------------------------------------------
 
     scenarios = []
 
-    for index, (solar_factor, ev_factor) in enumerate(
-        SCENARIO_FACTORS
-    ):
+    for solar_factor, ev_factor in SCENARIO_FACTORS:
+
         scenario = pd.DataFrame({
-            "timestamp": forecast["timestamp"],
+            "timestamp": forecast["timestamp"].to_numpy(),
+
             "solar_generation_kwh": np.clip(
                 solar_base * solar_factor,
                 0.0,
                 solar_capacity
             ),
-            "ev_demand_kwh": np.clip(
-                ev_base * ev_factor,
-                0.0,
-                ev_capacity
+
+            # Preserve demand even when it exceeds available
+            # charger capacity. The simulator calculates
+            # the resulting unserved EV energy.
+            "ev_demand_kwh": (
+                ev_base * ev_factor
             ),
-            "grid_available": grid_availability,
-            "tariff_period": tariff_periods
+
+            "tariff_period": tariff_periods.copy()
         })
+
+        for column in AVAILABILITY_COLUMNS:
+            scenario[column] = (
+                availability[column].to_numpy(copy=True)
+            )
 
         scenarios.append(scenario)
 
@@ -169,10 +334,41 @@ def evaluate_scenario(
     """
     Evaluate one chromosome against one operating scenario.
 
+    Component availability is enforced by the physical simulator.
+
     Lower fitness values indicate better dispatch schedules.
     """
 
     dispatch = decode_chromosome(chromosome)
+
+    if len(dispatch) != len(scenario):
+        raise ValueError(
+            f"Chromosome horizon ({len(dispatch)}) does not "
+            f"match scenario length ({len(scenario)})."
+        )
+
+    if initial_battery_energy is None:
+        initial_battery_energy = (
+            cfg.BATTERY_INITIAL_ENERGY_KWH
+        )
+
+    initial_battery_energy = float(
+        initial_battery_energy
+    )
+
+    if not np.isfinite(initial_battery_energy):
+        raise ValueError(
+            "Initial battery energy must be finite."
+        )
+
+    if not (
+        cfg.BATTERY_MIN_ENERGY_KWH
+        <= initial_battery_energy
+        <= cfg.BATTERY_MAX_ENERGY_KWH
+    ):
+        raise ValueError(
+            "Initial battery energy is outside permitted limits."
+        )
 
     results = simulate_schedule(
         actual_data=scenario,
@@ -198,11 +394,13 @@ def evaluate_scenario(
         metrics["final_battery_energy_kwh"]
     )
 
-    if initial_battery_energy is None:
-        initial_battery_energy = cfg.BATTERY_INITIAL_ENERGY_KWH
+    # --------------------------------------------------------
+    # Terminal battery reserve penalty
+    # --------------------------------------------------------
 
-    # Discourage the GA from emptying the battery to reduce
+    # Discourage the GA from depleting the battery to reduce
     # short-term operating cost.
+
     terminal_battery_shortfall = max(
         0.0,
         initial_battery_energy - final_battery_energy
@@ -213,10 +411,18 @@ def evaluate_scenario(
         * terminal_battery_penalty_per_kwh
     )
 
+    # --------------------------------------------------------
+    # Constraint penalties
+    # --------------------------------------------------------
+
     constraint_penalty = (
         constraint_violations
         * cfg.CONSTRAINT_VIOLATION_PENALTY
     )
+
+    # --------------------------------------------------------
+    # Total fitness
+    # --------------------------------------------------------
 
     fitness = (
         operating_cost
@@ -251,6 +457,12 @@ def evaluate_chromosome(
     """
     Evaluate a chromosome across all forecast scenarios.
 
+    Every scenario uses the same component availability
+    information but different solar and EV demand forecasts.
+
+    Supports any planning horizon as long as all scenarios
+    have the same number of intervals.
+
     Returns a weighted fitness score and scenario-level details.
     """
 
@@ -260,9 +472,30 @@ def evaluate_chromosome(
             f"received {len(scenarios)}."
         )
 
+    scenario_lengths = [
+        len(scenario)
+        for scenario in scenarios
+    ]
+
+    if len(set(scenario_lengths)) != 1:
+        raise ValueError(
+            "All scenarios must have the same planning horizon."
+        )
+
+    chromosome_horizon = len(
+        decode_chromosome(chromosome)
+    )
+
+    if chromosome_horizon != scenario_lengths[0]:
+        raise ValueError(
+            f"Chromosome horizon ({chromosome_horizon}) does not "
+            f"match scenario horizon ({scenario_lengths[0]})."
+        )
+
     scenario_results = []
 
     for scenario in scenarios:
+
         result = evaluate_scenario(
             chromosome=chromosome,
             scenario=scenario,
@@ -274,13 +507,19 @@ def evaluate_chromosome(
 
         scenario_results.append(result)
 
+    # --------------------------------------------------------
+    # Weighted fitness
+    # --------------------------------------------------------
+
     scenario_fitness = np.array([
         result["fitness"]
         for result in scenario_results
     ])
 
     weighted_fitness = float(
-        np.sum(scenario_fitness * SCENARIO_WEIGHTS)
+        np.sum(
+            scenario_fitness * SCENARIO_WEIGHTS
+        )
     )
 
     weighted_operating_cost = float(
@@ -303,10 +542,23 @@ def evaluate_chromosome(
         ])
     )
 
+    weighted_constraint_violations = float(
+        np.sum([
+            result["constraint_violations"] * weight
+            for result, weight in zip(
+                scenario_results,
+                SCENARIO_WEIGHTS
+            )
+        ])
+    )
+
     return {
         "fitness": weighted_fitness,
         "weighted_operating_cost": weighted_operating_cost,
         "weighted_unserved_ev_kwh": weighted_unserved_ev,
+        "weighted_constraint_violations": (
+            weighted_constraint_violations
+        ),
         "scenario_fitness": scenario_fitness.tolist(),
         "scenario_results": scenario_results
     }
