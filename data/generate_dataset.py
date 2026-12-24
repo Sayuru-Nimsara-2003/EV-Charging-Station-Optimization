@@ -123,6 +123,7 @@ def generate_solar_generation(weather):
 # EV session generation
 # ============================================================
 
+
 def generate_ev_sessions(timestamps, rng):
 
     sessions = []
@@ -131,17 +132,22 @@ def generate_ev_sessions(timestamps, rng):
     hourly_arrivals = np.zeros(len(timestamps))
     hourly_active_sessions = np.zeros(len(timestamps))
 
-    connectors = {
-        "DC_1": {
+    time_step = cfg.TIME_STEP_HOURS
+
+    # Model dual-port DC dispenser (2 bays sharing total dispenser rating)
+    dc_port_count = getattr(cfg, "DC_CHARGER_COUNT", 2)
+    dc_per_port_limit = cfg.DC_CHARGER_OUTPUT_POWER_KW / dc_port_count
+
+    connectors = {}
+    for i in range(dc_port_count):
+        connectors[f"DC_{i + 1}"] = {
             "type": "DC",
-            "power": cfg.DC_CHARGER_OUTPUT_POWER_KW,
+            "power": dc_per_port_limit,
             "efficiency": cfg.DC_CHARGER_EFFICIENCY,
             "departure": -1
         }
-    }
 
     for i in range(cfg.AC_CHARGER_COUNT):
-
         connectors[f"AC_{i + 1}"] = {
             "type": "AC",
             "power": cfg.AC_CHARGER_OUTPUT_POWER_KW,
@@ -149,93 +155,145 @@ def generate_ev_sessions(timestamps, rng):
             "departure": -1
         }
 
+    # Smooth 24-hour arrival profiles (strong diurnal signal for ML)
+    weekday_rates = np.array([
+        0.15, 0.10, 0.10, 0.10, 0.20, 0.45,  # 00:00 - 05:00 (overnight)
+        0.95, 1.55, 1.95, 1.50, 1.15, 1.10,  # 06:00 - 11:00 (morning commute)
+        1.25, 1.20, 1.10, 1.25, 1.65, 2.25,  # 12:00 - 17:00 (afternoon -> peak)
+        2.40, 1.95, 1.35, 0.85, 0.50, 0.25   # 18:00 - 23:00 (evening peak -> taper)
+    ])
+
+    weekend_rates = np.array([
+        0.20, 0.15, 0.10, 0.10, 0.15, 0.25,  # 00:00 - 05:00
+        0.45, 0.75, 1.15, 1.55, 1.85, 2.05,  # 06:00 - 11:00 (midday retail/leisure)
+        2.10, 1.95, 1.80, 1.70, 1.65, 1.55,  # 12:00 - 17:00
+        1.35, 1.05, 0.75, 0.50, 0.35, 0.25   # 18:00 - 23:00
+    ])
+
     for t, timestamp in enumerate(timestamps):
 
+        # Release connectors belonging to departed vehicles
         for connector in connectors.values():
-
             if connector["departure"] <= t:
                 connector["departure"] = -1
 
         hour = timestamp.hour
+        is_weekend = timestamp.day_of_week >= 5
 
-        if 6 <= hour < 10:
-            arrival_rate = 1.0
-        elif 10 <= hour < 17:
-            arrival_rate = 1.3
-        elif 17 <= hour < 22:
-            arrival_rate = 1.8
-        else:
-            arrival_rate = 0.35
+        # Add gentle day-to-day variation (+/- 10%) so days aren't identical
+        daily_scale = 1.0 + 0.10 * np.sin(2.0 * np.pi * timestamp.day_of_year / 7.0)
+        arrival_rate = (weekend_rates[hour] if is_weekend else weekday_rates[hour]) * daily_scale
 
-        if timestamp.day_of_week >= 5:
-            arrival_rate *= 1.15
-
-        arrival_count = rng.poisson(arrival_rate)
+        # Low-variance stochastic rounding preserves clean diurnal patterns
+        arrival_count = int(np.floor(arrival_rate))
+        if rng.random() < (arrival_rate - arrival_count):
+            arrival_count += 1
 
         hourly_arrivals[t] = arrival_count
 
         for _ in range(arrival_count):
 
-            available_connectors = [
-                name
-                for name, connector in connectors.items()
-                if connector["departure"] == -1
+            free_dc = [
+                name for name, c in connectors.items()
+                if c["type"] == "DC" and c["departure"] == -1
+            ]
+            free_ac = [
+                name for name, c in connectors.items()
+                if c["type"] == "AC" and c["departure"] == -1
             ]
 
-            if not available_connectors:
+            if not free_dc and not free_ac:
                 break
 
-            connector_name = rng.choice(available_connectors)
+            # Realistic driver mix by time of day: [quick_charge, commuter, long_stay]
+            if is_weekend:
+                probabilities = [0.45, 0.35, 0.20]
+            elif 7 <= hour <= 10:
+                probabilities = [0.25, 0.55, 0.20]  # Morning workplace/commute arrivals
+            elif 11 <= hour <= 16:
+                probabilities = [0.50, 0.30, 0.20]  # Midday errands & transit top-ups
+            elif 17 <= hour <= 20:
+                probabilities = [0.55, 0.35, 0.10]  # Evening fast top-ups on way home
+            else:
+                probabilities = [0.20, 0.25, 0.55]  # Late-night / overnight stays
+
+            session_type = rng.choice(
+                ["quick_charge", "commuter", "long_stay"],
+                p=probabilities
+            )
+
+            # Behavioral connector routing (drivers pick bays matching their dwell intent)
+            if session_type == "quick_charge":
+                if free_dc:
+                    connector_name = rng.choice(free_dc)
+                elif free_ac:
+                    connector_name = rng.choice(free_ac)
+                else:
+                    break
+            else:
+                # Commuters and long-stay drivers prefer AC; only use DC if AC is full
+                # and they are commuters (never park a 6-hour long_stay on a DC bay)
+                if free_ac:
+                    connector_name = rng.choice(free_ac)
+                elif free_dc and session_type == "commuter":
+                    connector_name = rng.choice(free_dc)
+                else:
+                    continue
 
             connector = connectors[connector_name]
 
             if connector["type"] == "DC":
+                vehicle_power = rng.triangular(50.0, 75.0, 100.0)
+                max_power = min(connector["power"], vehicle_power)
 
-                dwell_hours = int(rng.integers(1, 4))
-                vehicle_power = rng.uniform(50.0, 120.0)
-
-                max_power = min(
-                    connector["power"],
-                    vehicle_power
-                )
-
-                required_energy = rng.uniform(15.0, 85.0)
+                # DC sessions turn over quickly (1-hour step)
+                dwell_hours = 1
+                required_energy = rng.triangular(22.0, 32.0, 45.0)
 
             else:
+                vehicle_power = rng.triangular(6.6, 7.4, 11.0)
+                max_power = min(connector["power"], vehicle_power)
 
-                dwell_hours = int(rng.integers(2, 7))
-                vehicle_power = rng.uniform(3.7, 11.0)
+                if session_type == "quick_charge":
+                    dwell_hours = int(rng.integers(1, 3))
+                    required_energy = rng.triangular(6.0, 9.0, 13.0)
+                elif session_type == "commuter":
+                    dwell_hours = int(rng.integers(2, 5))
+                    required_energy = rng.triangular(10.0, 15.0, 22.0)
+                else:  # long_stay
+                    dwell_hours = int(rng.integers(5, 9))
+                    required_energy = rng.triangular(20.0, 28.0, 38.0)
 
-                max_power = min(
-                    connector["power"],
-                    vehicle_power
-                )
-
-                required_energy = rng.uniform(5.0, 35.0)
-
+            # Cap energy by what can physically be delivered during dwell_hours
             required_energy = min(
                 required_energy,
-                max_power * dwell_hours
+                max_power * dwell_hours * time_step
             )
 
             departure_index = t + dwell_hours
             connector["departure"] = departure_index
 
-            hourly_energy = required_energy / dwell_hours
+            remaining_energy = required_energy
 
-            for future_t in range(
-                t,
-                min(departure_index, len(timestamps))
-            ):
+            for future_t in range(t, min(departure_index, len(timestamps))):
+                if remaining_energy <= 0:
+                    break
 
-                hourly_demand[future_t] += hourly_energy
+                battery_energy = min(
+                    max_power * time_step,
+                    remaining_energy
+                )
+
+                # Account for charger efficiency so hourly_demand reflects grid/station draw
+                grid_energy = battery_energy / connector["efficiency"]
+                hourly_demand[future_t] += grid_energy
+                remaining_energy -= battery_energy
 
             sessions.append({
                 "session_id": f"EV_{len(sessions) + 1:05d}",
+                "session_type": session_type,
                 "arrival_time": timestamp,
-                "departure_time": timestamp + pd.Timedelta(
-                    hours=dwell_hours
-                ),
+                "departure_time": timestamp + pd.Timedelta(hours=dwell_hours),
                 "connector_id": connector_name,
                 "charger_type": connector["type"],
                 "required_energy_kwh": required_energy,
@@ -257,6 +315,8 @@ def generate_ev_sessions(timestamps, rng):
         hourly_active_sessions,
         sessions_df
     )
+
+
 
 
 # ============================================================
