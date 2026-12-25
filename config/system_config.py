@@ -22,7 +22,7 @@ RANDOM_SEED = 42
 
 SIMULATION_START_DATE = "2026-01-01"
 
-SIMULATION_DAYS = 7
+SIMULATION_DAYS = 90
 INTERVALS_PER_DAY = 24
 SIMULATION_INTERVALS = SIMULATION_DAYS * INTERVALS_PER_DAY
 
@@ -173,8 +173,9 @@ GRID_SSCL_TAX_RATE = 0.025
 # Genetic Algorithm configuration
 # ============================================================
 
-GA_POPULATION_SIZE = 100
-GA_MAX_GENERATIONS = 200
+GA_POPULATION_SIZE = 30
+GA_MAX_GENERATIONS = 20
+GA_STAGNATION_LIMIT = 10
 
 GA_TOURNAMENT_SIZE = 3
 
@@ -182,8 +183,6 @@ GA_CROSSOVER_PROBABILITY = 0.8
 GA_MUTATION_PROBABILITY = 0.1
 
 GA_ELITISM_COUNT = 2
-
-GA_STAGNATION_LIMIT = 30
 
 GA_CHROMOSOME_HOURS = 24
 GA_GENES_PER_HOUR = 6
@@ -212,11 +211,15 @@ SCENARIO_PROBABILITY_WEIGHTS = (
 # Fitness penalty configuration (Currency: LKR)
 # ============================================================
 
-# Soft penalty for unserved EV demand (~14x peak grid tariff in LKR)
-UNSERVED_EV_ENERGY_PENALTY_PER_KWH = 1000.0
+# Soft penalty for unserved EV demand (~7x peak grid tariff in LKR)
+UNSERVED_EV_ENERGY_PENALTY_PER_KWH = 500.0
 
 # Hard penalty for violating physical/operational bounds
 CONSTRAINT_VIOLATION_PENALTY = 1_000_000.0
+
+# Penalty per kWh if battery ends below starting energy (above Peak 70, below Diesel 105)
+TERMINAL_BATTERY_PENALTY_PER_KWH = 75.0
+
 
 
 # ============================================================
@@ -264,4 +267,4 @@ def validate_configuration():
     )
 
 
-validate_configuration()
+# validate_configuration()

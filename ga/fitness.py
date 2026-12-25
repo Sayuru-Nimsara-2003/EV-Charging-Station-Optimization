@@ -18,9 +18,13 @@ SCENARIO_FACTORS = [
     (1.0, 1.0),   # Nominal forecast
     (0.8, 1.2),   # Low solar, high EV demand
     (1.2, 0.8),   # High solar, low EV demand
-    (0.8, 1.0),   # Low solar, nominal EV demand
-    (1.0, 1.2)    # Nominal solar, high EV demand
+    (0.8, 1.0),   # Low solar, nominal EV demand (+1h outage buffer)
+    (1.0, 1.2)    # Nominal solar, high EV demand (+2h outage buffer)
 ]
+
+# Extra outage extension hours applied to conservative scenarios (indices 3 and 4)
+# to account for restoration time uncertainty (Scenario A10).
+SCENARIO_OUTAGE_EXTENSIONS = [0, 0, 0, 1, 2]
 
 SCENARIO_WEIGHTS = np.asarray(
     cfg.SCENARIO_PROBABILITY_WEIGHTS,
@@ -90,6 +94,30 @@ def validate_availability(data):
             )
 
 
+def _extend_grid_outages(grid_avail, extra_hours):
+    """
+    Extend the end of any grid outage window (0 -> 1 transition)
+    by `extra_hours` intervals to hedge against restoration delays.
+    """
+
+    if extra_hours <= 0:
+        return grid_avail.copy()
+
+    extended = grid_avail.copy()
+    horizon = len(extended)
+
+    recovery_indices = [
+        idx for idx in range(1, horizon)
+        if grid_avail[idx - 1] == 0 and grid_avail[idx] == 1
+    ]
+
+    for rec_idx in recovery_indices:
+        end_idx = min(horizon, rec_idx + extra_hours)
+        extended[rec_idx:end_idx] = 0
+
+    return extended
+
+
 # ============================================================
 # Forecast scenario generation
 # ============================================================
@@ -104,28 +132,8 @@ def create_forecast_scenarios(
     Generate operating scenarios from an ML forecast.
 
     Every scenario includes the current and forecast component
-    availability conditions.
-
-    Supports any positive planning horizon. The main controller
-    will use a 24-hour horizon for normal and failure operation.
-
-    Parameters
-    ----------
-    forecast : pandas.DataFrame
-        Contains timestamp, solar_generation_forecast_kwh
-        and ev_demand_forecast_kwh.
-
-    tariff_periods : array-like
-        Tariff period for each forecast interval.
-
-    grid_availability : array-like, optional
-        Legacy grid-only availability input.
-
-    component_availability : pandas.DataFrame, optional
-        Availability information for grid, PV, battery,
-        generator and individual chargers.
-
-        Missing component columns default to available.
+    availability conditions, plus outage restoration buffers in
+    conservative scenarios.
     """
 
     required_columns = [
@@ -288,9 +296,16 @@ def create_forecast_scenarios(
     # Generate scenarios
     # --------------------------------------------------------
 
+    base_grid_avail = availability[
+        "grid_available"
+    ].to_numpy(dtype=int)
+
     scenarios = []
 
-    for solar_factor, ev_factor in SCENARIO_FACTORS:
+    for (solar_factor, ev_factor), extra_outage_hours in zip(
+        SCENARIO_FACTORS,
+        SCENARIO_OUTAGE_EXTENSIONS
+    ):
 
         scenario = pd.DataFrame({
             "timestamp": forecast["timestamp"].to_numpy(),
@@ -301,9 +316,6 @@ def create_forecast_scenarios(
                 solar_capacity
             ),
 
-            # Preserve demand even when it exceeds available
-            # charger capacity. The simulator calculates
-            # the resulting unserved EV energy.
             "ev_demand_kwh": (
                 ev_base * ev_factor
             ),
@@ -312,9 +324,16 @@ def create_forecast_scenarios(
         })
 
         for column in AVAILABILITY_COLUMNS:
-            scenario[column] = (
-                availability[column].to_numpy(copy=True)
-            )
+
+            if column == "grid_available":
+                scenario[column] = _extend_grid_outages(
+                    base_grid_avail,
+                    extra_outage_hours
+                )
+            else:
+                scenario[column] = (
+                    availability[column].to_numpy(copy=True)
+                )
 
         scenarios.append(scenario)
 
@@ -329,17 +348,19 @@ def evaluate_scenario(
     chromosome,
     scenario,
     initial_battery_energy=None,
-    terminal_battery_penalty_per_kwh=15.0
+    terminal_battery_penalty_per_kwh=None,
+    dispatch=None,
+    return_details=True
 ):
     """
     Evaluate one chromosome against one operating scenario.
 
     Component availability is enforced by the physical simulator.
-
     Lower fitness values indicate better dispatch schedules.
     """
 
-    dispatch = decode_chromosome(chromosome)
+    if dispatch is None:
+        dispatch = decode_chromosome(chromosome)
 
     if len(dispatch) != len(scenario):
         raise ValueError(
@@ -370,6 +391,15 @@ def evaluate_scenario(
             "Initial battery energy is outside permitted limits."
         )
 
+    if terminal_battery_penalty_per_kwh is None:
+        terminal_battery_penalty_per_kwh = float(
+            getattr(
+                cfg,
+                "TERMINAL_BATTERY_PENALTY_PER_KWH",
+                75.0
+            )
+        )
+
     results = simulate_schedule(
         actual_data=scenario,
         dispatch_schedule=dispatch,
@@ -397,9 +427,6 @@ def evaluate_scenario(
     # --------------------------------------------------------
     # Terminal battery reserve penalty
     # --------------------------------------------------------
-
-    # Discourage the GA from depleting the battery to reduce
-    # short-term operating cost.
 
     terminal_battery_shortfall = max(
         0.0,
@@ -430,7 +457,7 @@ def evaluate_scenario(
         + terminal_penalty
     )
 
-    return {
+    output = {
         "fitness": float(fitness),
         "operating_cost": operating_cost,
         "constraint_violations": constraint_violations,
@@ -438,10 +465,14 @@ def evaluate_scenario(
         "unserved_ev_kwh": unserved_ev,
         "final_battery_energy_kwh": final_battery_energy,
         "terminal_battery_shortfall_kwh": terminal_battery_shortfall,
-        "terminal_battery_penalty": float(terminal_penalty),
-        "simulation_results": results,
-        "simulation_metrics": metrics
+        "terminal_battery_penalty": float(terminal_penalty)
     }
+
+    if return_details:
+        output["simulation_results"] = results
+        output["simulation_metrics"] = metrics
+
+    return output
 
 
 # ============================================================
@@ -452,16 +483,11 @@ def evaluate_chromosome(
     chromosome,
     scenarios,
     initial_battery_energy=None,
-    terminal_battery_penalty_per_kwh=15.0
+    terminal_battery_penalty_per_kwh=None,
+    return_details=True
 ):
     """
     Evaluate a chromosome across all forecast scenarios.
-
-    Every scenario uses the same component availability
-    information but different solar and EV demand forecasts.
-
-    Supports any planning horizon as long as all scenarios
-    have the same number of intervals.
 
     Returns a weighted fitness score and scenario-level details.
     """
@@ -482,13 +508,11 @@ def evaluate_chromosome(
             "All scenarios must have the same planning horizon."
         )
 
-    chromosome_horizon = len(
-        decode_chromosome(chromosome)
-    )
+    dispatch = decode_chromosome(chromosome)
 
-    if chromosome_horizon != scenario_lengths[0]:
+    if len(dispatch) != scenario_lengths[0]:
         raise ValueError(
-            f"Chromosome horizon ({chromosome_horizon}) does not "
+            f"Chromosome horizon ({len(dispatch)}) does not "
             f"match scenario horizon ({scenario_lengths[0]})."
         )
 
@@ -502,7 +526,9 @@ def evaluate_chromosome(
             initial_battery_energy=initial_battery_energy,
             terminal_battery_penalty_per_kwh=(
                 terminal_battery_penalty_per_kwh
-            )
+            ),
+            dispatch=dispatch,
+            return_details=return_details
         )
 
         scenario_results.append(result)

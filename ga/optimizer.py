@@ -2,7 +2,7 @@ import numpy as np
 
 from config import system_config as cfg
 from ga.chromosome import (
-    create_random_chromosome,
+    create_initial_population,
     decode_chromosome
 )
 from ga.fitness import evaluate_chromosome
@@ -24,23 +24,32 @@ def evaluate_population(
 ):
     """
     Evaluate every chromosome in the population.
+
+    Lower fitness values are better.
     """
 
     evaluations = []
 
     for chromosome in population:
+
         result = evaluate_chromosome(
             chromosome=chromosome,
             scenarios=scenarios,
-            initial_battery_energy=initial_battery_energy
+            initial_battery_energy=initial_battery_energy,
+            return_details=False
         )
 
         evaluations.append(result)
 
-    fitness_values = np.array([
+    fitness_values = np.asarray([
         result["fitness"]
         for result in evaluations
-    ])
+    ], dtype=float)
+
+    if not np.all(np.isfinite(fitness_values)):
+        raise ValueError(
+            "Population evaluation produced non-finite fitness values."
+        )
 
     return fitness_values, evaluations
 
@@ -61,13 +70,13 @@ def optimize_dispatch(
     """
     Optimise an energy dispatch schedule using a GA.
 
-    Supports both normal 24-hour optimisation and
-    short-horizon emergency optimisation.
+    Uses a hybrid initial population containing random and
+    forecast-informed candidate schedules.
 
-    Lower fitness values are better.
+    Supports normal and shorter emergency optimisation horizons.
     """
 
-    if not scenarios:
+    if scenarios is None or len(scenarios) == 0:
         raise ValueError("At least one scenario is required.")
 
     if population_size is None:
@@ -79,11 +88,23 @@ def optimize_dispatch(
     if random_seed is None:
         random_seed = cfg.RANDOM_SEED
 
-    if population_size < 2:
-        raise ValueError("Population size must be at least 2.")
+    if (
+        not isinstance(population_size, (int, np.integer))
+        or population_size < 2
+    ):
+        raise ValueError("Population size must be an integer of at least 2.")
 
-    if max_generations < 1:
-        raise ValueError("Maximum generations must be positive.")
+    if (
+        not isinstance(max_generations, (int, np.integer))
+        or max_generations < 1
+    ):
+        raise ValueError("Maximum generations must be a positive integer.")
+
+    if (
+        not isinstance(random_seed, (int, np.integer))
+        or random_seed < 0
+    ):
+        raise ValueError("Random seed must be a non-negative integer.")
 
     # --------------------------------------------------------
     # Determine optimisation horizon
@@ -93,6 +114,12 @@ def optimize_dispatch(
         len(scenario)
         for scenario in scenarios
     ]
+
+    if (
+        not scenario_lengths
+        or any(length < 1 for length in scenario_lengths)
+    ):
+        raise ValueError("Scenarios must contain at least one interval.")
 
     if len(set(scenario_lengths)) != 1:
         raise ValueError(
@@ -104,8 +131,11 @@ def optimize_dispatch(
     if horizon_hours is None:
         horizon_hours = scenario_horizon
 
-    if horizon_hours < 1:
-        raise ValueError("Planning horizon must be positive.")
+    if (
+        not isinstance(horizon_hours, (int, np.integer))
+        or horizon_hours < 1
+    ):
+        raise ValueError("Planning horizon must be a positive integer.")
 
     if horizon_hours != scenario_horizon:
         raise ValueError(
@@ -113,10 +143,9 @@ def optimize_dispatch(
             f"scenario length ({scenario_horizon})."
         )
 
-    rng = np.random.default_rng(random_seed)
-
-    if initial_battery_energy is None:
-        initial_battery_energy = cfg.BATTERY_INITIAL_ENERGY_KWH
+    # --------------------------------------------------------
+    # GA configuration
+    # --------------------------------------------------------
 
     elitism_count = cfg.GA_ELITISM_COUNT
     stagnation_limit = cfg.GA_STAGNATION_LIMIT
@@ -127,17 +156,45 @@ def optimize_dispatch(
             "than the population size."
         )
 
+    if (
+        not isinstance(stagnation_limit, (int, np.integer))
+        or stagnation_limit < 1
+    ):
+        raise ValueError("Stagnation limit must be a positive integer.")
+
+    rng = np.random.default_rng(random_seed)
+
+    if initial_battery_energy is None:
+        initial_battery_energy = cfg.BATTERY_INITIAL_ENERGY_KWH
+
     # --------------------------------------------------------
-    # Initial population
+    # Hybrid initial population
     # --------------------------------------------------------
 
-    population = [
-        create_random_chromosome(
-            rng,
-            horizon_hours
+    # The first scenario supplies the nominal forecast and
+    # component availability used to construct heuristic seeds.
+    nominal_scenario = scenarios[0]
+
+    population = create_initial_population(
+        population_size=population_size,
+        forecast=nominal_scenario,
+        initial_battery_energy_kwh=initial_battery_energy,
+        availability=nominal_scenario,
+        rng=rng,
+        horizon_hours=horizon_hours
+    )
+
+    if population.shape != (
+        population_size,
+        horizon_hours * cfg.GA_GENES_PER_HOUR
+    ):
+        raise ValueError(
+            "Initial population has an unexpected shape."
         )
-        for _ in range(population_size)
-    ]
+
+    # --------------------------------------------------------
+    # Best-solution tracking
+    # --------------------------------------------------------
 
     best_chromosome = None
     best_fitness = float("inf")
@@ -185,11 +242,14 @@ def optimize_dispatch(
         improved = generation_best_fitness < best_fitness
 
         if improved:
+
             best_fitness = generation_best_fitness
             best_chromosome = generation_best_chromosome.copy()
             best_evaluation = generation_best_evaluation
             generations_without_improvement = 0
+
         else:
+
             generations_without_improvement += 1
 
         history.append({
@@ -216,11 +276,13 @@ def optimize_dispatch(
         # ----------------------------------------------------
 
         if generations_without_improvement >= stagnation_limit:
+
             if verbose:
                 print(
                     "\nEarly stopping: no improvement for "
                     f"{stagnation_limit} generations."
                 )
+
             break
 
         if generation == max_generations - 1:
@@ -260,23 +322,39 @@ def optimize_dispatch(
             child1, child2 = crossover(
                 parent1,
                 parent2,
-                rng
+                rng,
+                availability=nominal_scenario
             )
 
-            child1 = mutate(child1, rng)
+            child1 = mutate(
+                child1,
+                rng,
+                availability=nominal_scenario
+            )
             new_population.append(child1)
 
             if len(new_population) < population_size:
-                child2 = mutate(child2, rng)
+
+                child2 = mutate(
+                    child2,
+                    rng,
+                    availability=nominal_scenario
+                )
                 new_population.append(child2)
 
-        population = new_population
+        population = np.asarray(new_population, dtype=float)
 
     # --------------------------------------------------------
     # Final result
     # --------------------------------------------------------
 
-    best_dispatch = decode_chromosome(best_chromosome)
+    if best_chromosome is None or best_evaluation is None:
+        raise RuntimeError("GA did not produce a valid solution.")
+
+    best_dispatch = decode_chromosome(
+        best_chromosome,
+        availability=nominal_scenario
+    )
 
     if verbose:
         print("\n" + "=" * 60)

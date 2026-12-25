@@ -107,6 +107,32 @@ def get_available_chargers(actual):
         weighted_efficiency
     )
 
+def validate_nonnegative_value(value, name):
+    """
+    Validate a scalar physical measurement or dispatch request.
+
+    Values must be numeric, finite and non-negative.
+    """
+
+    try:
+        numeric_value = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(
+            f"{name} must be a valid numeric value."
+        )
+
+    if not np.isfinite(numeric_value):
+        raise ValueError(
+            f"{name} must be finite."
+        )
+
+    if numeric_value < 0:
+        raise ValueError(
+            f"{name} cannot be negative."
+        )
+
+    return numeric_value
+
 
 # ============================================================
 # Single-hour physical simulation
@@ -119,14 +145,50 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
     Component availability flags are read from actual data.
     Missing flags default to available.
 
+    Invalid numerical inputs are rejected.
+    Physically infeasible dispatch requests are recorded
+    as constraint violations and clipped to feasible values.
+
     Returns a dictionary containing physical simulation results.
     """
 
-    dt = cfg.TIME_STEP_HOURS
+    dt = float(cfg.TIME_STEP_HOURS)
     violations = []
 
-    if dt <= 0:
-        raise ValueError("Simulation time step must be positive.")
+    if not np.isfinite(dt) or dt <= 0:
+        raise ValueError(
+            "Simulation time step must be positive and finite."
+        )
+
+    tolerance = 1e-8
+
+    # --------------------------------------------------------
+    # Validate physical configuration
+    # --------------------------------------------------------
+
+    if (
+        not np.isfinite(cfg.BATTERY_CHARGE_EFFICIENCY)
+        or not 0 < cfg.BATTERY_CHARGE_EFFICIENCY <= 1
+    ):
+        raise ValueError(
+            "Battery charging efficiency must be between 0 and 1."
+        )
+
+    if (
+        not np.isfinite(cfg.BATTERY_DISCHARGE_EFFICIENCY)
+        or not 0 < cfg.BATTERY_DISCHARGE_EFFICIENCY <= 1
+    ):
+        raise ValueError(
+            "Battery discharging efficiency must be between 0 and 1."
+        )
+
+    if (
+        not np.isfinite(cfg.PV_INVERTER_CAPACITY_KW)
+        or cfg.PV_INVERTER_CAPACITY_KW <= 0
+    ):
+        raise ValueError(
+            "PV inverter capacity must be positive and finite."
+        )
 
     # --------------------------------------------------------
     # Actual operating conditions
@@ -152,20 +214,14 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         "generator_available"
     )
 
-    raw_pv_available = max(
-        0.0,
-        float(actual["solar_generation_kwh"])
+    raw_pv_generation = validate_nonnegative_value(
+        actual["solar_generation_kwh"],
+        "Solar generation"
     )
 
-    pv_available = (
-        raw_pv_available
-        if pv_system_available
-        else 0.0
-    )
-
-    ev_demand = max(
-        0.0,
-        float(actual["ev_demand_kwh"])
+    ev_demand = validate_nonnegative_value(
+        actual["ev_demand_kwh"],
+        "EV demand"
     )
 
     tariff_period = str(actual["tariff_period"])
@@ -177,6 +233,11 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
 
     battery_start = float(battery_energy_kwh)
 
+    if not np.isfinite(battery_start):
+        raise ValueError(
+            "Initial battery energy must be finite."
+        )
+
     if not (
         cfg.BATTERY_MIN_ENERGY_KWH
         <= battery_start
@@ -185,6 +246,35 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         raise ValueError(
             "Initial battery energy is outside permitted limits."
         )
+
+    # --------------------------------------------------------
+    # PV inverter capacity
+    # --------------------------------------------------------
+
+    pv_inverter_capacity = (
+        cfg.PV_INVERTER_CAPACITY_KW * dt
+    )
+
+    pv_generation_excess = max(
+        0.0,
+        raw_pv_generation - pv_inverter_capacity
+    )
+
+    if pv_generation_excess > tolerance:
+        violations.append(
+            "Solar generation exceeds PV inverter capacity."
+        )
+
+    inverter_limited_pv = min(
+        raw_pv_generation,
+        pv_inverter_capacity
+    )
+
+    pv_available = (
+        inverter_limited_pv
+        if pv_system_available
+        else 0.0
+    )
 
     # --------------------------------------------------------
     # Individual charger availability
@@ -200,59 +290,50 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
     # Requested dispatch decisions
     # --------------------------------------------------------
 
-    requested_grid = max(
-        0.0,
-        float(dispatch["grid_import_kw"])
+    requested_grid = validate_nonnegative_value(
+        dispatch["grid_import_kw"],
+        "Grid import request"
     )
 
-    requested_charge = max(
-        0.0,
-        float(dispatch["battery_charge_kw"])
+    requested_charge = validate_nonnegative_value(
+        dispatch["battery_charge_kw"],
+        "Battery charging request"
     )
 
-    requested_discharge = max(
-        0.0,
-        float(dispatch["battery_discharge_kw"])
+    requested_discharge = validate_nonnegative_value(
+        dispatch["battery_discharge_kw"],
+        "Battery discharging request"
     )
 
-    requested_generator = max(
-        0.0,
-        float(dispatch["generator_output_kw"])
+    requested_generator = validate_nonnegative_value(
+        dispatch["generator_output_kw"],
+        "Generator output request"
+    )
+
+    requested_ev_power = validate_nonnegative_value(
+        dispatch["ev_charging_power_kw"],
+        "EV charging power request"
     )
 
     raw_generator_on = float(dispatch["generator_on"])
 
-    if raw_generator_on not in (0.0, 1.0):
+    if (
+        not np.isfinite(raw_generator_on)
+        or raw_generator_on not in (0.0, 1.0)
+    ):
         raise ValueError(
             "Generator status must be either 0 or 1."
         )
 
     generator_on = int(raw_generator_on)
 
-    requested_ev_power = max(
-        0.0,
-        float(dispatch["ev_charging_power_kw"])
-    )
-
-    dispatch_values = [
-        requested_grid,
-        requested_charge,
-        requested_discharge,
-        requested_generator,
-        requested_ev_power
-    ]
-
-    if not np.isfinite(dispatch_values).all():
-        raise ValueError(
-            "Dispatch contains non-finite values."
-        )
-
     # --------------------------------------------------------
     # Grid constraints
     # --------------------------------------------------------
 
     if grid_available == 0:
-        if requested_grid > 0:
+
+        if requested_grid > tolerance:
             violations.append(
                 "Grid import requested during outage."
             )
@@ -260,6 +341,7 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         grid_import = 0.0
 
     else:
+
         if requested_grid > cfg.GRID_MAX_IMPORT_POWER_KW:
             violations.append(
                 "Grid import exceeds maximum limit."
@@ -281,7 +363,10 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
 
     if battery_available == 0:
 
-        if requested_charge > 0 or requested_discharge > 0:
+        if (
+            requested_charge > tolerance
+            or requested_discharge > tolerance
+        ):
             violations.append(
                 "Battery operation requested while battery is unavailable."
             )
@@ -298,8 +383,10 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
                 "Battery discharging power exceeds limit."
             )
 
-        if requested_charge > 0 and requested_discharge > 0:
-
+        if (
+            requested_charge > tolerance
+            and requested_discharge > tolerance
+        ):
             violations.append(
                 "Simultaneous battery charging and discharging."
             )
@@ -330,7 +417,7 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
             maximum_discharge_energy / dt
         )
 
-        if battery_discharge > maximum_discharge_power:
+        if battery_discharge > maximum_discharge_power + tolerance:
             violations.append(
                 "Battery discharge exceeds available stored energy."
             )
@@ -356,7 +443,7 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
             maximum_charge_input_energy / dt
         )
 
-        if battery_charge > maximum_charge_power:
+        if battery_charge > maximum_charge_power + tolerance:
             violations.append(
                 "Battery charging exceeds remaining storage capacity."
             )
@@ -377,19 +464,22 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
 
     if generator_available == 0:
 
-        if generator_on == 1 or requested_generator > 0:
+        if (
+            generator_on == 1
+            or requested_generator > tolerance
+        ):
             violations.append(
                 "Generator operation requested while generator is unavailable."
             )
 
     elif generator_on == 0:
 
-        if requested_generator > 0:
+        if requested_generator > tolerance:
             violations.append(
                 "Generator output requested while generator is off."
             )
 
-    elif requested_generator > 0:
+    else:
 
         if requested_generator < cfg.GENERATOR_MINIMUM_OUTPUT_KW:
 
@@ -420,18 +510,14 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
     # EV charger capacity constraints
     # --------------------------------------------------------
 
-    if requested_ev_power > available_charger_capacity:
+    if requested_ev_power > available_charger_capacity + tolerance:
         violations.append(
             "EV charging request exceeds available charger capacity."
         )
 
-    maximum_ev_energy = (
-        available_charger_capacity * dt
-    )
-
     requested_ev_energy = min(
         requested_ev_power * dt,
-        maximum_ev_energy,
+        available_charger_capacity * dt,
         ev_demand
     )
 
@@ -463,12 +549,11 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         maximum_ev_side_energy
     )
 
-    if charger_efficiency > 0:
-        ev_ac_energy = (
-            ev_energy_delivered / charger_efficiency
-        )
-    else:
-        ev_ac_energy = 0.0
+    ev_ac_energy = (
+        ev_energy_delivered / charger_efficiency
+        if charger_efficiency > 0
+        else 0.0
+    )
 
     unserved_ev_energy = max(
         0.0,
@@ -543,11 +628,42 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         + unused_non_pv_supply
     )
 
+    # --------------------------------------------------------
+    # Independent energy-allocation checks
+    # --------------------------------------------------------
+
+    source_allocation_error = (
+        total_supply
+        - (
+            pv_used
+            + pv_curtailed
+            + non_pv_used
+            + unused_non_pv_supply
+        )
+    )
+
+    consumption_allocation_error = (
+        total_consumption
+        - pv_used
+        - non_pv_used
+    )
+
     energy_balance_error = (
         total_supply
         - total_consumption
         - surplus_energy
     )
+
+    energy_allocation_error = max(
+        abs(source_allocation_error),
+        abs(consumption_allocation_error),
+        abs(energy_balance_error)
+    )
+
+    if energy_allocation_error > tolerance:
+        violations.append(
+            "Energy supply and consumption allocation mismatch."
+        )
 
     # --------------------------------------------------------
     # Update battery state of charge
@@ -569,9 +685,10 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         - battery_energy_removed
     )
 
-    # Do not silently conceal physically impossible battery states.
-
-    tolerance = 1e-8
+    if not np.isfinite(battery_end):
+        raise RuntimeError(
+            "Calculated battery energy is not finite."
+        )
 
     if (
         battery_end < cfg.BATTERY_MIN_ENERGY_KWH - tolerance
@@ -637,6 +754,9 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
 
     return {
         "pv_system_available": pv_system_available,
+        "pv_raw_generation_kwh": raw_pv_generation,
+        "pv_inverter_capacity_kwh": pv_inverter_capacity,
+        "pv_generation_excess_kwh": pv_generation_excess,
         "pv_available_kwh": pv_available,
         "pv_used_kwh": pv_used,
         "pv_curtailed_kwh": pv_curtailed,
@@ -688,6 +808,7 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
         "total_consumption_kwh": total_consumption,
         "surplus_energy_kwh": surplus_energy,
         "energy_balance_error_kwh": energy_balance_error,
+        "energy_allocation_error_kwh": energy_allocation_error,
 
         "grid_cost": grid_cost,
         "generator_fuel_cost": generator_fuel_cost,
