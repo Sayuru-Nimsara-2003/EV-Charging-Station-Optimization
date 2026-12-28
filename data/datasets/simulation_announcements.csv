@@ -1,0 +1,6 @@
+event_id,component,disconnection_time,announced,reason
+EVT_001,grid,2026-04-01 10:00:00,1,Scheduled grid interruption
+EVT_003,pv_system,2026-04-03 10:00:00,1,Scheduled PV system maintenance
+EVT_004,battery,2026-04-04 08:00:00,1,Scheduled battery maintenance
+EVT_006,dc_charger_1,2026-04-06 05:00:00,1,Scheduled DC charger maintenance
+EVT_008,ac_charger_4,2026-04-07 07:00:00,1,Scheduled AC charger maintenance

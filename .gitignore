@@ -5,8 +5,6 @@ __pycache__/
 .idea/
 .vscode/
 
-data/datasets/*
-results/*
 
 !data/datasets/.gitkeep
 !results/.gitkeep

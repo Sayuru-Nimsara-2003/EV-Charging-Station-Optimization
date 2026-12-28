@@ -1,0 +1,9 @@
+event_id,component,event_type,start_time,end_time,duration_hours,announced,outage_class,reason
+EVT_001,grid,failure,2026-04-01 10:00:00,2026-04-01 13:00:00,3.0,1,announced,Scheduled grid interruption
+EVT_002,grid,failure,2026-04-02 11:00:00,2026-04-02 13:00:00,2.0,0,unannounced,Unexpected component failure
+EVT_003,pv_system,failure,2026-04-03 10:00:00,2026-04-03 14:00:00,4.0,1,announced,Scheduled PV system maintenance
+EVT_004,battery,failure,2026-04-04 08:00:00,2026-04-04 11:00:00,3.0,1,announced,Scheduled battery maintenance
+EVT_005,generator,failure,2026-04-05 09:00:00,2026-04-05 13:00:00,4.0,0,unannounced,Unexpected component failure
+EVT_006,dc_charger_1,failure,2026-04-06 05:00:00,2026-04-06 10:00:00,5.0,1,announced,Scheduled DC charger maintenance
+EVT_007,ac_charger_2,failure,2026-04-06 07:00:00,2026-04-06 10:00:00,3.0,0,unannounced,Unexpected component failure
+EVT_008,ac_charger_4,failure,2026-04-07 07:00:00,2026-04-07 11:00:00,4.0,1,announced,Scheduled AC charger maintenance
