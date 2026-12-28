@@ -204,7 +204,7 @@ def prepare_availability(availability, horizon_hours):
 # Chromosome repair
 # ============================================================
 
-def repair_chromosome(chromosome, availability=None):
+def repair_chromosome(chromosome, availability=None, forecast=None):
 
     chromosome = validate_chromosome(chromosome).copy()
 
@@ -228,6 +228,10 @@ def repair_chromosome(chromosome, availability=None):
             availability,
             horizon_hours
         )
+
+    forecast_df = None
+    if forecast is not None:
+        forecast_df = forecast.reset_index(drop=True)
 
     for hour in range(horizon_hours):
 
@@ -280,7 +284,54 @@ def repair_chromosome(chromosome, availability=None):
             else:
                 hourly_genes[hour, 1] = 0.0
 
+        # Forecast-aware EV charging & power-balance clipping
+        if forecast_df is not None and hour < len(forecast_df):
+
+            pv_available = True
+            if avail_df is not None and "pv_system_available" in avail_df.columns:
+                pv_available = int(avail_df.loc[hour, "pv_system_available"]) == 1
+
+            pv_power = (
+                float(forecast_df.loc[hour, "solar_generation_forecast_kwh"]) / cfg.TIME_STEP_HOURS
+                if pv_available
+                else 0.0
+            )
+
+            ev_demand_power = float(forecast_df.loc[hour, "ev_demand_forecast_kwh"]) / cfg.TIME_STEP_HOURS
+
+            if avail_df is not None:
+                max_charger_cap = (
+                    int(avail_df.loc[hour, "dc_charger_1_available"]) * cfg.DC_CHARGER_1_POWER_KW
+                    + int(avail_df.loc[hour, "dc_charger_2_available"]) * cfg.DC_CHARGER_2_POWER_KW
+                    + int(avail_df.loc[hour, "ac_charger_1_available"]) * cfg.AC_CHARGER_1_POWER_KW
+                    + int(avail_df.loc[hour, "ac_charger_2_available"]) * cfg.AC_CHARGER_2_POWER_KW
+                    + int(avail_df.loc[hour, "ac_charger_3_available"]) * cfg.AC_CHARGER_3_POWER_KW
+                )
+            else:
+                max_charger_cap = cfg.TOTAL_EV_CHARGING_OUTPUT_KW
+
+            # Match EV charging power to forecast demand up to available charger capacity
+            hourly_genes[hour, 5] = min(ev_demand_power, max_charger_cap)
+
+            # Cap generator & grid import so non-PV supply never exceeds (EV load + battery charge)
+            max_non_pv_supply = hourly_genes[hour, 5] + hourly_genes[hour, 1]
+
+            if hourly_genes[hour, 4] == 1.0:
+                needed_gen = max(0.0, max_non_pv_supply - pv_power)
+                if needed_gen < cfg.GENERATOR_MINIMUM_OUTPUT_KW:
+                    hourly_genes[hour, 3] = 0.0
+                    hourly_genes[hour, 4] = 0.0
+                else:
+                    hourly_genes[hour, 3] = min(hourly_genes[hour, 3], needed_gen)
+
+            remaining_deficit = max(
+                0.0,
+                max_non_pv_supply - pv_power - hourly_genes[hour, 3] - hourly_genes[hour, 2]
+            )
+            hourly_genes[hour, 0] = min(hourly_genes[hour, 0], remaining_deficit)
+
     return hourly_genes.flatten()
+
 
 
 # ============================================================
@@ -290,7 +341,8 @@ def repair_chromosome(chromosome, availability=None):
 def create_random_chromosome(
     rng=None,
     horizon_hours=None,
-    availability=None
+    availability=None,
+    forecast=None
 ):
 
     if rng is None:
@@ -357,7 +409,8 @@ def create_random_chromosome(
 
     return repair_chromosome(
         chromosome,
-        availability=availability
+        availability=availability,
+        forecast=forecast
     )
 
 

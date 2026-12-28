@@ -1,0 +1,12 @@
+{
+    "candidate_id": "C002",
+    "population_size": 15,
+    "max_generations": 12,
+    "mutation_probability": 0.04,
+    "stagnation_limit": 10,
+    "total_operating_cost": 44243.82735123269,
+    "ev_fulfilment_percent": 87.65693627833417,
+    "total_ev_unserved_kwh": 54.21131886927295,
+    "mean_ga_runtime_seconds": 14.844342491657395,
+    "constraint_violations": 0
+}

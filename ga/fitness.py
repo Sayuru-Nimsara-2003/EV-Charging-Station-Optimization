@@ -420,6 +420,10 @@ def evaluate_scenario(
         metrics["total_ev_unserved_kwh"]
     )
 
+    unused_non_pv_supply = float(
+        metrics.get("total_unused_non_pv_supply_kwh", 0.0)
+    )
+
     final_battery_energy = float(
         metrics["final_battery_energy_kwh"]
     )
@@ -439,12 +443,17 @@ def evaluate_scenario(
     )
 
     # --------------------------------------------------------
-    # Constraint penalties
+    # Constraint & wasted energy penalties
     # --------------------------------------------------------
 
     constraint_penalty = (
         constraint_violations
         * cfg.CONSTRAINT_VIOLATION_PENALTY
+    )
+
+    waste_penalty = (
+        unused_non_pv_supply
+        * 250.0
     )
 
     # --------------------------------------------------------
@@ -455,7 +464,9 @@ def evaluate_scenario(
         operating_cost
         + constraint_penalty
         + terminal_penalty
+        + waste_penalty
     )
+
 
     output = {
         "fitness": float(fitness),

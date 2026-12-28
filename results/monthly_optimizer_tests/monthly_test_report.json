@@ -1,0 +1,50 @@
+{
+    "configuration": {
+        "candidate_id": "C002",
+        "population_size": 15,
+        "max_generations": 25,
+        "mutation_probability": 0.04,
+        "stagnation_limit": 7
+    },
+    "test_settings": {
+        "dataset_intervals": 2160,
+        "independent_windows": 14,
+        "hours_per_window": 12,
+        "planning_horizon_hours": 24,
+        "optimisations_per_window": 12,
+        "total_optimisations": 168
+    },
+    "performance": {
+        "total_ga_runtime_seconds": 3766.4181519998237,
+        "mean_ga_runtime_seconds": 22.419155666665617,
+        "sum_of_weighted_unserved_ev_kwh": 11625.156646612453
+    },
+    "charger_availability": {
+        "dc_charger_1": {
+            "total_available_hours": 2155,
+            "total_unavailable_hours": 5,
+            "availability_percent": 99.76851851851852
+        },
+        "ac_charger_1": {
+            "total_available_hours": 2160,
+            "total_unavailable_hours": 0,
+            "availability_percent": 100.0
+        },
+        "ac_charger_2": {
+            "total_available_hours": 2157,
+            "total_unavailable_hours": 3,
+            "availability_percent": 99.86111111111111
+        },
+        "ac_charger_3": {
+            "total_available_hours": 2160,
+            "total_unavailable_hours": 0,
+            "availability_percent": 100.0
+        },
+        "ac_charger_4": {
+            "total_available_hours": 2156,
+            "total_unavailable_hours": 4,
+            "availability_percent": 99.81481481481481
+        }
+    },
+    "output_directory": "results\\monthly_optimizer_tests"
+}

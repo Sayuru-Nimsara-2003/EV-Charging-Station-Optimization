@@ -1,0 +1,30 @@
+GENETIC ALGORITHM TUNING SUMMARY
+===========================================================================
+
+Ranked configurations:
+
+ population_size  max_generations  successful_runs  windows_covered  mean_fitness  std_fitness  median_fitness  mean_runtime_seconds  median_runtime_seconds  mean_generations
+              20               10                1                1 116742.423297          0.0   116742.423297             13.372883               13.372883              10.0
+              20               20                1                1 116742.423297          0.0   116742.423297             16.366587               16.366587              11.0
+              20               30                1                1 116742.423297          0.0   116742.423297             18.936843               18.936843              11.0
+
+Forecast-window results:
+
+window_id  population_size  max_generations  successful_runs  mean_fitness  mean_runtime_seconds
+       W1               20               10                1 116742.423297             13.372883
+       W1               20               20                1 116742.423297             16.366587
+       W1               20               30                1 116742.423297             18.936843
+
+Recommended configuration:
+{
+    "population_size": 20,
+    "max_generations": 10,
+    "mean_fitness": 116742.42329673134,
+    "std_fitness": 0.0,
+    "mean_runtime_seconds": 13.37288250005804,
+    "median_runtime_seconds": 13.37288250005804,
+    "mean_generations": 10.0,
+    "successful_runs": 1,
+    "windows_covered": 1,
+    "fitness_tolerance": 0.01
+}

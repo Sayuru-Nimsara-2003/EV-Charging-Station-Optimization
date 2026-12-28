@@ -151,36 +151,28 @@ TOTAL_EV_BAYS = 6
 # ============================================================
 # Electricity tariff configuration (PUCSL EVC-2, Currency: LKR)
 # ============================================================
-# Applicable to commercial EV charging stations > 42 kVA
-# (PUCSL Tariff Schedule effective on 2026-01-01, prior to May 2026 revision).
-# Note: PUCSL defines half-hour boundaries (18:30, 22:30, 05:30).
-# For hourly intervals (TIME_STEP_HOURS = 1.0), map hours as:
-#   - Peak:     18:00 - 22:00 (4 hours)
-#   - Day:      06:00 - 18:00 (12 hours)
-#   - Off-Peak: 22:00 - 06:00 (8 hours)
 
 GRID_TARIFF_PEAK_PER_KWH = 70.0
 GRID_TARIFF_DAY_PER_KWH = 15.0
 GRID_TARIFF_OFF_PEAK_PER_KWH = 15.0
 
-# Optional demand & fixed charges (LKR) for full monthly billing evaluation
 GRID_MAX_DEMAND_CHARGE_PER_KVA = 1500.0
 GRID_FIXED_CHARGE_PER_MONTH = 5000.0
 GRID_SSCL_TAX_RATE = 0.025
 
 
 # ============================================================
-# Genetic Algorithm configuration (Tuned C002 Parameters)
+# Genetic Algorithm configuration
 # ============================================================
 
-GA_POPULATION_SIZE = 15
-GA_MAX_GENERATIONS = 25
-GA_STAGNATION_LIMIT = 7
+GA_POPULATION_SIZE = 30
+GA_MAX_GENERATIONS = 40
+GA_STAGNATION_LIMIT = 12
 
 GA_TOURNAMENT_SIZE = 3
 
 GA_CROSSOVER_PROBABILITY = 0.8
-GA_MUTATION_PROBABILITY = 0.04
+GA_MUTATION_PROBABILITY = 0.08
 
 GA_ELITISM_COUNT = 2
 
@@ -211,14 +203,10 @@ SCENARIO_PROBABILITY_WEIGHTS = (
 # Fitness penalty configuration (Currency: LKR)
 # ============================================================
 
-# Soft penalty for unserved EV demand (~7x peak grid tariff in LKR)
 UNSERVED_EV_ENERGY_PENALTY_PER_KWH = 500.0
-
-# Hard penalty for violating physical/operational bounds
 CONSTRAINT_VIOLATION_PENALTY = 1_000_000.0
-
-# Penalty per kWh if battery ends below starting energy (above Peak 70, below Diesel 105)
 TERMINAL_BATTERY_PENALTY_PER_KWH = 75.0
+WASTED_NON_PV_ENERGY_PENALTY_PER_KWH = 250.0
 
 
 # ============================================================

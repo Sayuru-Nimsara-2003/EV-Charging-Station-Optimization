@@ -41,7 +41,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 
 MODEL_DIR = cfg.MODEL_DIR
 DATA_DIR = cfg.DATA_DIR
-RESULTS_DIR = cfg.RESULTS_DIR
+RESULTS_DIR = cfg.RESULTS_DIR / "main_results"
 
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -752,7 +752,7 @@ def run_rolling_simulation(
         print(f"Best fitness: {optimisation['best_fitness']:,.2f}")
 
         # ----------------------------------------------------
-        # 6. Execute only the first hour
+        # 6. Execute only the first hour (with real-time recourse)
         # ----------------------------------------------------
 
         current_dispatch = best_dispatch.iloc[0].to_dict()
@@ -762,26 +762,63 @@ def run_rolling_simulation(
             effective_availability=effective_current
         )
 
-        battery_energy_before = battery_energy
-
-        interval_result = simulate_hour(
-            actual=actual_interval,
-            dispatch=current_dispatch,
-            battery_energy_kwh=battery_energy
+        # 1. Serve real-time actual EV demand (simulate_hour caps by available charger capacity)
+        current_dispatch["ev_charging_power_kw"] = (
+            actual_interval["ev_demand_kwh"] / cfg.TIME_STEP_HOURS
         )
 
-        interval_result["timestamp"] = timestamp
+        # 2. Enforce generator outage if generator is unavailable
+        if actual_interval.get("generator_available", 1) == 0:
+            current_dispatch["generator_output_kw"] = 0.0
+            current_dispatch["generator_on"] = 0
 
-        battery_energy = float(
-            interval_result["battery_energy_end_kwh"]
+        # 3. Balance non-PV supply to actual real-time net load so power isn't wasted
+        pv_actual_kw = (
+            actual_interval["solar_generation_kwh"] / cfg.TIME_STEP_HOURS
+            if actual_interval.get("pv_system_available", 1) == 1
+            else 0.0
         )
 
-        if not np.isfinite(battery_energy):
-            raise ValueError(
-                f"Invalid battery state after simulation at {timestamp}."
+        # Estimate deliverable EV power given real-time charger availability
+        charger_power_map = {
+            "dc_charger_1_available": cfg.DC_CHARGER_1_POWER_KW,
+            "dc_charger_2_available": cfg.DC_CHARGER_2_POWER_KW,
+            "ac_charger_1_available": cfg.AC_CHARGER_1_POWER_KW,
+            "ac_charger_2_available": cfg.AC_CHARGER_2_POWER_KW,
+            "ac_charger_3_available": cfg.AC_CHARGER_3_POWER_KW,
+        }
+        avail_charger_kw = sum(
+            power for col, power in charger_power_map.items()
+            if actual_interval.get(col, 1) == 1
+        )
+        effective_ev_kw = min(current_dispatch["ev_charging_power_kw"], avail_charger_kw)
+        total_real_load_kw = effective_ev_kw + current_dispatch["battery_charge_kw"]
+
+        # Clip generator output so it doesn't exceed real-time net need
+        if current_dispatch["generator_output_kw"] > 0:
+            needed_gen_kw = max(0.0, total_real_load_kw - pv_actual_kw)
+            if needed_gen_kw < cfg.GENERATOR_MINIMUM_OUTPUT_KW:
+                current_dispatch["generator_output_kw"] = 0.0
+                current_dispatch["generator_on"] = 0
+            else:
+                current_dispatch["generator_output_kw"] = min(
+                    current_dispatch["generator_output_kw"], needed_gen_kw
+                )
+
+        # Recalculate grid import from real-time residual power balance
+        if actual_interval.get("grid_available", 1) == 1:
+            net_grid_need_kw = (
+                total_real_load_kw
+                - pv_actual_kw
+                - current_dispatch["generator_output_kw"]
+                - current_dispatch["battery_discharge_kw"]
             )
+            current_dispatch["grid_import_kw"] = float(
+                np.clip(net_grid_need_kw, 0.0, cfg.GRID_MAX_IMPORT_POWER_KW)
+            )
+        else:
+            current_dispatch["grid_import_kw"] = 0.0
 
-        simulation_results.append(interval_result)
 
         # ----------------------------------------------------
         # 7. Record executed dispatch
