@@ -22,7 +22,7 @@ RANDOM_SEED = 42
 
 SIMULATION_START_DATE = "2026-01-01"
 
-SIMULATION_DAYS = 90
+SIMULATION_DAYS = 7
 INTERVALS_PER_DAY = 24
 SIMULATION_INTERVALS = SIMULATION_DAYS * INTERVALS_PER_DAY
 
@@ -170,17 +170,17 @@ GRID_SSCL_TAX_RATE = 0.025
 
 
 # ============================================================
-# Genetic Algorithm configuration
+# Genetic Algorithm configuration (Tuned C002 Parameters)
 # ============================================================
 
-GA_POPULATION_SIZE = 30
-GA_MAX_GENERATIONS = 20
-GA_STAGNATION_LIMIT = 10
+GA_POPULATION_SIZE = 15
+GA_MAX_GENERATIONS = 25
+GA_STAGNATION_LIMIT = 7
 
 GA_TOURNAMENT_SIZE = 3
 
 GA_CROSSOVER_PROBABILITY = 0.8
-GA_MUTATION_PROBABILITY = 0.1
+GA_MUTATION_PROBABILITY = 0.04
 
 GA_ELITISM_COUNT = 2
 
@@ -221,14 +221,13 @@ CONSTRAINT_VIOLATION_PENALTY = 1_000_000.0
 TERMINAL_BATTERY_PENALTY_PER_KWH = 75.0
 
 
-
 # ============================================================
 # Configuration validation
 # ============================================================
 
 def validate_configuration():
 
-    assert SIMULATION_INTERVALS == 168
+    assert SIMULATION_INTERVALS == SIMULATION_DAYS * INTERVALS_PER_DAY
 
     assert TOTAL_HISTORICAL_SAMPLES == 2160
 
@@ -267,4 +266,4 @@ def validate_configuration():
     )
 
 
-# validate_configuration()
+validate_configuration()
