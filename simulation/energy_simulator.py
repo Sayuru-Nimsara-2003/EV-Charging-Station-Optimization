@@ -510,16 +510,16 @@ def simulate_hour(actual, dispatch, battery_energy_kwh):
     # EV charger capacity constraints
     # --------------------------------------------------------
 
-    if requested_ev_power > available_charger_capacity + tolerance:
-        violations.append(
-            "EV charging request exceeds available charger capacity."
-        )
-
     requested_ev_energy = min(
         requested_ev_power * dt,
         available_charger_capacity * dt,
         ev_demand
     )
+
+    if requested_ev_energy > available_charger_capacity * dt + tolerance:
+        violations.append(
+            "EV charging request exceeds available charger capacity."
+        )
 
     # --------------------------------------------------------
     # Available energy supply

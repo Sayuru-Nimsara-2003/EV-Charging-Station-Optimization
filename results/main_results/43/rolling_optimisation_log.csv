@@ -1,0 +1,169 @@
+timestamp,mode,event_triggered,reoptimization_reason,active_failures,new_failures,recovered_components,new_announcements,initial_battery_energy_kwh,final_battery_energy_kwh,best_fitness,generations_completed,execution_time_seconds
+2026-04-01 00:00:00,normal,True,New announced disconnections entering planning horizon: EVT_001 (grid at 2026-04-01 10:00:00),[],[],[],"[{""event_id"": ""EVT_001"", ""component"": ""grid"", ""disconnection_time"": ""2026-04-01T10:00:00"", ""reason"": ""Scheduled grid interruption""}]",120.0,120.05495817462644,98017.16082729508,20,14.572038299986161
+2026-04-01 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],120.05495817462644,120.04037219504988,106252.94320522585,23,13.295943100005388
+2026-04-01 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],120.04037219504988,120.04037219504988,115708.38025565918,18,10.465548200008925
+2026-04-01 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],120.04037219504988,185.5666916675196,112981.50913763489,26,15.079455400002189
+2026-04-01 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],185.5666916675196,185.73816646496843,111143.22522452471,21,12.186735299997963
+2026-04-01 05:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],185.73816646496843,199.47790407958058,118313.90768370876,30,17.45950499997707
+2026-04-01 06:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],199.47790407958058,199.96697086391495,127010.7823489477,13,7.675220400036778
+2026-04-01 07:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],199.96697086391495,199.96697086391495,129030.15426843645,14,8.158155200013425
+2026-04-01 08:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],199.96697086391495,197.81610621594788,129404.39289480043,36,20.95643070002552
+2026-04-01 09:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.81610621594788,196.86696016711585,127588.41384303747,40,23.248437299975194
+2026-04-01 10:00:00,failure_aware,True,New failures detected: grid,"[""grid""]","[""grid""]",[],[],196.86696016711585,196.86696016711585,128276.6906595974,37,21.575918499962427
+2026-04-01 11:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""grid""]",[],[],[],196.86696016711585,196.86696016711585,145890.57567345462,13,7.550054499995895
+2026-04-01 12:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""grid""]",[],[],[],196.86696016711585,196.86696016711585,145121.75813226032,24,14.115763500041794
+2026-04-01 13:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""grid""]",[],[],[],196.86696016711585,195.09458380323792,137714.3745683931,40,23.376873500004876
+2026-04-01 14:00:00,normal,True,Recoveries confirmed: grid,[],[],"[""grid""]",[],195.09458380323792,195.09458380323792,70764.68248567531,13,7.547853199997917
+2026-04-01 15:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,72618.39054498708,13,7.8175397999584675
+2026-04-01 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,68864.48784121442,13,7.7033497000229545
+2026-04-01 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,70850.93511656857,23,13.320961699995678
+2026-04-01 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,72456.31715571441,13,7.489670200040564
+2026-04-01 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,71751.77223390341,13,7.5190161999780685
+2026-04-01 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,67179.40156926107,13,7.5965516999713145
+2026-04-01 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,70887.6711724242,13,7.505511499999557
+2026-04-01 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,72906.00809282297,13,7.535293699998874
+2026-04-01 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,71836.59002625366,13,7.4573453000048175
+2026-04-02 00:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,74213.2517022076,13,7.500477100024
+2026-04-02 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,73273.60321324354,13,7.458677199960221
+2026-04-02 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,71331.58315057035,13,7.514827699982561
+2026-04-02 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,73619.9576094742,13,7.507104999967851
+2026-04-02 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,71750.27514651131,13,7.511850000009872
+2026-04-02 05:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,71316.88480513786,13,7.506326299975626
+2026-04-02 06:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,73739.91604674468,13,7.7127406999934465
+2026-04-02 07:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,72293.05132658483,13,7.485467099992093
+2026-04-02 08:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,74961.71619125259,13,7.470382000028621
+2026-04-02 09:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,73255.77794611634,13,7.481975500006229
+2026-04-02 10:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],195.09458380323792,195.09458380323792,74655.24625903927,13,7.494556099991314
+2026-04-02 11:00:00,failure_aware,True,New failures detected: grid New announced disconnections entering planning horizon: EVT_003 (pv_system at 2026-04-03 10:00:00),"[""grid""]","[""grid""]",[],"[{""event_id"": ""EVT_003"", ""component"": ""pv_system"", ""disconnection_time"": ""2026-04-03T10:00:00"", ""reason"": ""Scheduled PV system maintenance""}]",195.09458380323792,195.09458380323792,157826.0228868102,25,14.656038100016303
+2026-04-02 12:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""grid""]",[],[],[],195.09458380323792,186.90100031361624,138799.77314408476,29,16.848285600019153
+2026-04-02 13:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""grid""]",[],[],[],186.90100031361624,186.90100031361624,170940.1245347206,13,7.522533299983479
+2026-04-02 14:00:00,normal,True,Recoveries confirmed: grid,[],[],"[""grid""]",[],186.90100031361624,187.04513118479815,74127.72434380978,19,11.049263599968981
+2026-04-02 15:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],187.04513118479815,187.04513118479815,74833.47108942823,13,7.444574599969201
+2026-04-02 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],187.04513118479815,187.04513118479815,74703.411404227,13,7.525598700041883
+2026-04-02 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],187.04513118479815,187.04513118479815,73113.57404118236,13,7.473403799987864
+2026-04-02 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],187.04513118479815,187.04513118479815,74779.12740808097,13,7.49497210001573
+2026-04-02 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],187.04513118479815,187.04513118479815,72373.62569716228,13,7.492493400000967
+2026-04-02 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],187.04513118479815,197.00910071339916,71042.27256216528,17,9.937836199998856
+2026-04-02 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,73164.7785834152,13,7.524903999990784
+2026-04-02 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,70637.31093460423,13,7.563783699995838
+2026-04-02 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,70955.72691119993,13,7.501752499956638
+2026-04-03 00:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,69841.36690414751,18,10.409857799997553
+2026-04-03 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,71769.17361940311,13,7.4712636999902315
+2026-04-03 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,68568.61623224667,13,7.455862800008617
+2026-04-03 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,71973.46945354022,13,7.522788900008891
+2026-04-03 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,69954.10590804582,13,7.441392000007909
+2026-04-03 05:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,70711.91523147785,13,7.443602600018494
+2026-04-03 06:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,69246.59299184772,13,7.490574499999639
+2026-04-03 07:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,71382.6394060925,13,7.538498500012793
+2026-04-03 08:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,70464.28708588843,13,7.474309000011999
+2026-04-03 09:00:00,normal,True,New announced disconnections entering planning horizon: EVT_004 (battery at 2026-04-04 08:00:00),[],[],[],"[{""event_id"": ""EVT_004"", ""component"": ""battery"", ""disconnection_time"": ""2026-04-04T08:00:00"", ""reason"": ""Scheduled battery maintenance""}]",197.00910071339916,197.00910071339916,67443.09746520789,13,7.5591165000223555
+2026-04-03 10:00:00,failure_aware,True,New failures detected: pv_system,"[""pv_system""]","[""pv_system""]",[],[],197.00910071339916,197.00910071339916,70026.82229815128,13,7.490087500016671
+2026-04-03 11:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""pv_system""]",[],[],[],197.00910071339916,197.00910071339916,71531.56309059626,13,7.495995900011621
+2026-04-03 12:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""pv_system""]",[],[],[],197.00910071339916,197.00910071339916,70749.52456425372,13,7.592412500001956
+2026-04-03 13:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""pv_system""]",[],[],[],197.00910071339916,197.00910071339916,70579.92127618149,13,7.53224259999115
+2026-04-03 14:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""pv_system""]",[],[],[],197.00910071339916,197.00910071339916,72429.83189226415,13,7.517841099994257
+2026-04-03 15:00:00,normal,True,Recoveries confirmed: pv_system,[],[],"[""pv_system""]",[],197.00910071339916,197.00910071339916,79233.61127784816,13,7.477765600022394
+2026-04-03 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,79610.68879236984,16,9.17951800004812
+2026-04-03 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,75722.78818082088,13,7.49031769996509
+2026-04-03 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,77092.6421788504,13,7.476918300031684
+2026-04-03 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,75791.01140288138,13,7.527653700031806
+2026-04-03 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,75815.30392510435,13,7.649345899990294
+2026-04-03 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,75104.8091553624,13,7.515094399976078
+2026-04-03 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,197.00910071339916,73304.63225108272,13,7.443208499986213
+2026-04-03 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],197.00910071339916,196.88348860121775,71504.60792788403,24,13.859488199988846
+2026-04-04 00:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,73253.0824807087,13,7.519987499981653
+2026-04-04 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,72538.36998538059,14,8.154546100005973
+2026-04-04 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,72495.94993505953,13,7.500961100042332
+2026-04-04 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,72786.44379430971,13,7.4663225000258535
+2026-04-04 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,73147.91456031185,13,7.634101199975703
+2026-04-04 05:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,73642.80609087617,13,7.49909930001013
+2026-04-04 06:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,73575.2890773351,23,13.338557699986268
+2026-04-04 07:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,73341.8116203346,14,8.03999700001441
+2026-04-04 08:00:00,failure_aware,True,New failures detected: battery,"[""battery""]","[""battery""]",[],[],196.88348860121775,196.88348860121775,72184.4406151325,24,13.8264424999943
+2026-04-04 09:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""battery""]",[],[],[],196.88348860121775,196.88348860121775,72452.2319628605,13,7.471459900029004
+2026-04-04 10:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""battery""]",[],[],[],196.88348860121775,196.88348860121775,73609.19021679739,13,7.511036399984732
+2026-04-04 11:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""battery""]",[],[],[],196.88348860121775,196.88348860121775,72381.20142116201,13,7.461537599971052
+2026-04-04 12:00:00,normal,True,Recoveries confirmed: battery,[],[],"[""battery""]",[],196.88348860121775,196.88348860121775,72493.53797181229,13,7.5118946000002325
+2026-04-04 13:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,71844.00226314928,13,7.475812999997288
+2026-04-04 14:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,71363.88932283975,23,13.284285500005353
+2026-04-04 15:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,69065.66910274261,13,7.540493900014553
+2026-04-04 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,71759.38451768726,13,7.520666299969889
+2026-04-04 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,71408.83771642802,13,7.460625100007746
+2026-04-04 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,69366.37833488884,13,7.504572100006044
+2026-04-04 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,72865.5628416041,13,7.50332029996207
+2026-04-04 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,71007.13622983127,13,7.511883300030604
+2026-04-04 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,71456.56781524047,15,8.653084699995816
+2026-04-04 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,69809.51844251555,13,7.48967530002119
+2026-04-04 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,70054.78696644529,13,7.48603660002118
+2026-04-05 00:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,70117.81483760553,13,7.4760888000018895
+2026-04-05 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,67302.73964008279,13,7.473061900003813
+2026-04-05 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,66336.6022511845,13,7.4901115000247955
+2026-04-05 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,67236.10809626742,13,7.627362600003835
+2026-04-05 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,64406.95998630898,25,14.641634600004181
+2026-04-05 05:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,66636.211615834,13,7.497113799967337
+2026-04-05 06:00:00,normal,True,New announced disconnections entering planning horizon: EVT_006 (dc_charger_1 at 2026-04-06 05:00:00),[],[],[],"[{""event_id"": ""EVT_006"", ""component"": ""dc_charger_1"", ""disconnection_time"": ""2026-04-06T05:00:00"", ""reason"": ""Scheduled DC charger maintenance""}]",196.88348860121775,196.88348860121775,67142.03546053472,13,7.514982699998654
+2026-04-05 07:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,68050.88666038521,13,7.509370099985972
+2026-04-05 08:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],196.88348860121775,196.88348860121775,69631.8714848005,13,7.525532400002703
+2026-04-05 09:00:00,failure_aware,True,New failures detected: generator,"[""generator""]","[""generator""]",[],[],196.88348860121775,196.88348860121775,55575.77316019609,40,23.21011130005354
+2026-04-05 10:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""generator""]",[],[],[],196.88348860121775,196.88348860121775,60774.95673515473,40,23.672862000006717
+2026-04-05 11:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""generator""]",[],[],[],196.88348860121775,191.9580957817125,61715.99510074534,34,19.98473179998109
+2026-04-05 12:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""generator""]",[],[],[],191.9580957817125,178.91852516261045,53906.728853398294,40,23.427719400031492
+2026-04-05 13:00:00,failure_aware,False,"No new failure, recovery, or announced disconnection event.","[""generator""]",[],[],[],178.91852516261045,173.38508474826747,49019.59056515388,40,23.472824800002854
+2026-04-05 14:00:00,normal,True,Recoveries confirmed: generator,[],[],"[""generator""]",[],173.38508474826747,173.38508474826747,62320.7143306222,13,7.608347999979742
+2026-04-05 15:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.38508474826747,173.4759932684581,62015.971843670995,14,8.239488799998071
+2026-04-05 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,63054.326963718406,13,7.6467166999937035
+2026-04-05 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,63587.23933473963,13,7.666671400016639
+2026-04-05 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,64844.39227232833,13,7.672172799997497
+2026-04-05 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,66147.15554816829,13,7.741262199997436
+2026-04-05 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,69654.11946199319,13,7.752236399974208
+2026-04-05 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,70459.36982656566,18,10.713446600013413
+2026-04-05 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,70587.78189975322,13,7.741382799984422
+2026-04-05 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,69339.20015696867,13,7.755498300015461
+2026-04-06 00:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,67962.91241174888,13,7.8377093999879435
+2026-04-06 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,68059.88650368106,14,8.452087500016205
+2026-04-06 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,70001.89090528633,13,7.830052200006321
+2026-04-06 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,67949.1106535873,20,12.118174300005194
+2026-04-06 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,70249.01820893343,13,7.815074099984486
+2026-04-06 05:00:00,failure_aware,True,New failures detected: dc_charger_1 Reduced charger availability: dc_charger_1,"[""dc_charger_1""]","[""dc_charger_1""]",[],[],173.4759932684581,173.4759932684581,71130.10255251676,18,10.891264299978502
+2026-04-06 06:00:00,failure_aware,False,Reduced charger availability: dc_charger_1,"[""dc_charger_1""]",[],[],[],173.4759932684581,173.4759932684581,70183.0036720411,13,7.929099300003145
+2026-04-06 07:00:00,failure_aware,True,"New failures detected: ac_charger_2 Reduced charger availability: ac_charger_2, dc_charger_1","[""ac_charger_2"", ""dc_charger_1""]","[""ac_charger_2""]",[],[],173.4759932684581,173.4759932684581,96362.30271971844,13,7.842312699998729
+2026-04-06 08:00:00,failure_aware,True,"New announced disconnections entering planning horizon: EVT_008 (ac_charger_4 at 2026-04-07 07:00:00) Reduced charger availability: ac_charger_2, dc_charger_1","[""ac_charger_2"", ""dc_charger_1""]",[],[],"[{""event_id"": ""EVT_008"", ""component"": ""ac_charger_4"", ""disconnection_time"": ""2026-04-07T07:00:00"", ""reason"": ""Scheduled AC charger maintenance""}]",173.4759932684581,173.4759932684581,103842.83868112907,19,11.486179400002584
+2026-04-06 09:00:00,failure_aware,False,"Reduced charger availability: ac_charger_2, dc_charger_1","[""ac_charger_2"", ""dc_charger_1""]",[],[],[],173.4759932684581,173.4759932684581,109382.27652114938,13,7.821064199961256
+2026-04-06 10:00:00,failure_aware,False,"Reduced charger availability: ac_charger_2, dc_charger_1","[""ac_charger_2"", ""dc_charger_1""]",[],[],[],173.4759932684581,173.4759932684581,121243.05563787415,13,7.865898799966089
+2026-04-06 11:00:00,normal,True,"Recoveries confirmed: ac_charger_2, dc_charger_1",[],[],"[""ac_charger_2"", ""dc_charger_1""]",[],173.4759932684581,173.4759932684581,69758.45153915591,13,7.548263999982737
+2026-04-06 12:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,71021.01246377165,13,7.53059579996625
+2026-04-06 13:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,74894.6576052608,13,7.711706999980379
+2026-04-06 14:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,74903.04410565335,13,7.496536899998318
+2026-04-06 15:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,73436.0900518151,14,8.095804599986877
+2026-04-06 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,74328.95616147731,13,7.496459699992556
+2026-04-06 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,74928.73433255509,13,7.478684100031387
+2026-04-06 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,72782.28544663664,13,7.457736200012732
+2026-04-06 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,73105.33442969013,39,22.555758000002243
+2026-04-06 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,72813.82874863467,13,7.547138999972958
+2026-04-06 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,71264.96989108552,13,7.462402999983169
+2026-04-06 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,73139.62639349097,13,7.497446299996227
+2026-04-06 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,75099.45450422388,13,7.504327000002377
+2026-04-07 00:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,71118.22462429144,13,7.48340950004058
+2026-04-07 01:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,72362.35005331818,13,7.554384300019592
+2026-04-07 02:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,73823.5451839112,13,7.485076299984939
+2026-04-07 03:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,74363.11560964139,13,7.506386500026565
+2026-04-07 04:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,73494.36664754599,13,7.656883999996353
+2026-04-07 05:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,74810.64986370817,13,7.508132599992678
+2026-04-07 06:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,173.4759932684581,72874.06792738418,13,7.531937499996275
+2026-04-07 07:00:00,failure_aware,True,New failures detected: ac_charger_4 Reduced charger availability: ac_charger_4,"[""ac_charger_4""]","[""ac_charger_4""]",[],[],173.4759932684581,173.4759932684581,73253.50600926371,13,7.491482899989933
+2026-04-07 08:00:00,failure_aware,False,Reduced charger availability: ac_charger_4,"[""ac_charger_4""]",[],[],[],173.4759932684581,173.4759932684581,75752.9893034888,13,7.480483799998183
+2026-04-07 09:00:00,failure_aware,False,Reduced charger availability: ac_charger_4,"[""ac_charger_4""]",[],[],[],173.4759932684581,173.4759932684581,76335.59408051768,13,7.450291700020898
+2026-04-07 10:00:00,failure_aware,False,Reduced charger availability: ac_charger_4,"[""ac_charger_4""]",[],[],[],173.4759932684581,173.4759932684581,73689.1616581591,13,7.637959600018803
+2026-04-07 11:00:00,failure_aware,False,Reduced charger availability: ac_charger_4,"[""ac_charger_4""]",[],[],[],173.4759932684581,173.4759932684581,72977.1691346066,13,7.451046800008044
+2026-04-07 12:00:00,normal,True,Recoveries confirmed: ac_charger_4,[],[],"[""ac_charger_4""]",[],173.4759932684581,173.4759932684581,72838.68329767286,13,7.632050699961837
+2026-04-07 13:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],173.4759932684581,172.2404134743711,71842.75605507195,14,8.054106900002807
+2026-04-07 14:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,72016.33273392079,15,8.706195700040553
+2026-04-07 15:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,70454.96137078301,18,10.482501599995885
+2026-04-07 16:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,70668.11310826469,13,7.475839799968526
+2026-04-07 17:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,70012.19197810302,25,14.395690099976491
+2026-04-07 18:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,70544.48095973709,19,11.183326400001533
+2026-04-07 19:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,70002.23492718842,13,7.5460137000191025
+2026-04-07 20:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,72806.25414439882,13,7.549306700006127
+2026-04-07 21:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,73607.76313762928,13,7.481340500002261
+2026-04-07 22:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,73046.7322120269,13,7.505635399953462
+2026-04-07 23:00:00,normal,False,"No new failure, recovery, or announced disconnection event.",[],[],[],[],172.2404134743711,172.2404134743711,70264.26169032756,25,14.414599800016731

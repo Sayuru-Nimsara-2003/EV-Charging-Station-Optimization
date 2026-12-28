@@ -1,4 +1,6 @@
-
+import os
+import atexit
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import json
 import time
@@ -10,29 +12,30 @@ import main as pipeline
 from config import system_config as cfg
 from ga.chromosome import (
     create_initial_population,
-    decode_chromosome
+    decode_chromosome,
 )
 from ga.fitness import evaluate_chromosome
 from ga.operators import (
     tournament_selection,
     crossover,
-    mutate
+    mutate,
 )
 
 
 # ============================================================
-# Selected configuration: C002
+# Configuration aligned with system_config.py
 # ============================================================
 
-BEST_POPULATION_SIZE = 15
-BEST_MAX_GENERATIONS = 25
-BEST_MUTATION_PROBABILITY = 0.04
-BEST_STAGNATION_LIMIT = 7
+BEST_POPULATION_SIZE = cfg.GA_POPULATION_SIZE
+BEST_MAX_GENERATIONS = cfg.GA_MAX_GENERATIONS
+BEST_CROSSOVER_PROBABILITY = cfg.GA_CROSSOVER_PROBABILITY
+BEST_MUTATION_PROBABILITY = cfg.GA_MUTATION_PROBABILITY
+BEST_STAGNATION_LIMIT = cfg.GA_STAGNATION_LIMIT
 
 TEST_WINDOW_HOURS = 12
-PLANNING_HORIZON_HOURS = 24
+PLANNING_HORIZON_HOURS = cfg.FORECAST_HORIZON
 RANDOM_WINDOWS = 3
-TEST_SEED = 42
+TEST_SEED = cfg.RANDOM_SEED
 
 AVAILABILITY_COLUMNS = [
     "grid",
@@ -43,7 +46,7 @@ AVAILABILITY_COLUMNS = [
     "ac_charger_1",
     "ac_charger_2",
     "ac_charger_3",
-    "ac_charger_4"
+    "ac_charger_4",
 ]
 
 AVAILABILITY_DATA_COLUMNS = {
@@ -55,7 +58,7 @@ AVAILABILITY_DATA_COLUMNS = {
     "ac_charger_1": "ac_charger_1_available",
     "ac_charger_2": "ac_charger_2_available",
     "ac_charger_3": "ac_charger_3_available",
-    "ac_charger_4": "ac_charger_4_available"
+    "ac_charger_4": "ac_charger_4_available",
 }
 
 CHARGER_DATA_COLUMNS = {
@@ -63,8 +66,43 @@ CHARGER_DATA_COLUMNS = {
     "ac_charger_1": "ac_charger_1_available",
     "ac_charger_2": "ac_charger_2_available",
     "ac_charger_3": "ac_charger_3_available",
-    "ac_charger_4": "ac_charger_4_available"
+    "ac_charger_4": "ac_charger_4_available",
 }
+
+
+# ============================================================
+# Parallel worker pool helpers
+# ============================================================
+
+_POOL = None
+_POOL_WORKERS = None
+
+
+def _eval_chromosome_worker(args):
+    """Top-level picklable worker function for parallel fitness evaluation."""
+    chromosome, scenarios, initial_battery_energy = args
+
+    return evaluate_chromosome(
+        chromosome=chromosome,
+        scenarios=scenarios,
+        initial_battery_energy=initial_battery_energy,
+        return_details=False,
+    )
+
+
+def _get_executor(num_workers):
+    """Returns a persistent ProcessPoolExecutor reused across test windows."""
+    global _POOL, _POOL_WORKERS
+
+    if _POOL is None or _POOL_WORKERS != num_workers:
+        if _POOL is not None:
+            _POOL.shutdown(wait=False)
+
+        _POOL = ProcessPoolExecutor(max_workers=num_workers)
+        _POOL_WORKERS = num_workers
+        atexit.register(_POOL.shutdown, wait=False)
+
+    return _POOL
 
 
 # ============================================================
@@ -74,24 +112,37 @@ CHARGER_DATA_COLUMNS = {
 def evaluate_population(
     population,
     scenarios,
-    initial_battery_energy=None
+    initial_battery_energy=None,
+    executor=None,
 ):
-    evaluations = []
+    if len(population) == 0:
+        return np.asarray([], dtype=float), []
 
-    for chromosome in population:
-        result = evaluate_chromosome(
-            chromosome=chromosome,
-            scenarios=scenarios,
-            initial_battery_energy=initial_battery_energy,
-            return_details=False
+    if executor is not None and len(population) > 1:
+        tasks = [
+            (chromosome, scenarios, initial_battery_energy)
+            for chromosome in population
+        ]
+
+        evaluations = list(
+            executor.map(_eval_chromosome_worker, tasks)
         )
 
-        evaluations.append(result)
+    else:
+        evaluations = [
+            evaluate_chromosome(
+                chromosome=chromosome,
+                scenarios=scenarios,
+                initial_battery_energy=initial_battery_energy,
+                return_details=False,
+            )
+            for chromosome in population
+        ]
 
-    fitness_values = np.asarray([
-        result["fitness"]
-        for result in evaluations
-    ], dtype=float)
+    fitness_values = np.asarray(
+        [result["fitness"] for result in evaluations],
+        dtype=float,
+    )
 
     if not np.all(np.isfinite(fitness_values)):
         raise ValueError(
@@ -112,7 +163,7 @@ def optimize_dispatch(
     initial_battery_energy=None,
     random_seed=None,
     verbose=True,
-    horizon_hours=None
+    horizon_hours=None,
 ):
     if scenarios is None or len(scenarios) == 0:
         raise ValueError("At least one scenario is required.")
@@ -180,6 +231,7 @@ def optimize_dispatch(
     elitism_count = cfg.GA_ELITISM_COUNT
     stagnation_limit = BEST_STAGNATION_LIMIT
 
+    cfg.GA_CROSSOVER_PROBABILITY = BEST_CROSSOVER_PROBABILITY
     cfg.GA_MUTATION_PROBABILITY = BEST_MUTATION_PROBABILITY
 
     if not 1 <= elitism_count < population_size:
@@ -211,12 +263,12 @@ def optimize_dispatch(
         initial_battery_energy_kwh=initial_battery_energy,
         availability=nominal_scenario,
         rng=rng,
-        horizon_hours=horizon_hours
+        horizon_hours=horizon_hours,
     )
 
     expected_shape = (
         population_size,
-        horizon_hours * cfg.GA_GENES_PER_HOUR
+        horizon_hours * cfg.GA_GENES_PER_HOUR,
     )
 
     if population.shape != expected_shape:
@@ -225,6 +277,13 @@ def optimize_dispatch(
             f"does not match expected shape {expected_shape}."
         )
 
+    num_workers = min(
+        max(1, (os.cpu_count() or 4) - 1),
+        population_size,
+    )
+
+    executor = _get_executor(num_workers) if num_workers > 1 else None
+
     best_chromosome = None
     best_fitness = float("inf")
     best_evaluation = None
@@ -232,18 +291,42 @@ def optimize_dispatch(
     generations_without_improvement = 0
     history = []
 
+    fitness_values = None
+    evaluations = None
+
     for generation in range(max_generations):
 
-        fitness_values, evaluations = evaluate_population(
-            population=population,
-            scenarios=scenarios,
-            initial_battery_energy=initial_battery_energy
-        )
+        if generation == 0:
+            fitness_values, evaluations = evaluate_population(
+                population=population,
+                scenarios=scenarios,
+                initial_battery_energy=initial_battery_energy,
+                executor=executor,
+            )
+
+        else:
+            child_fitness, child_evaluations = evaluate_population(
+                population=population[elitism_count:],
+                scenarios=scenarios,
+                initial_battery_energy=initial_battery_energy,
+                executor=executor,
+            )
+
+            fitness_values = np.concatenate([
+                fitness_values[:elitism_count],
+                child_fitness,
+            ])
+
+            evaluations = (
+                evaluations[:elitism_count] + child_evaluations
+            )
 
         generation_best_index = int(np.argmin(fitness_values))
+
         generation_best_fitness = float(
             fitness_values[generation_best_index]
         )
+
         generation_mean_fitness = float(np.mean(fitness_values))
 
         generation_best_chromosome = (
@@ -261,6 +344,7 @@ def optimize_dispatch(
             best_chromosome = generation_best_chromosome.copy()
             best_evaluation = generation_best_evaluation
             generations_without_improvement = 0
+
         else:
             generations_without_improvement += 1
 
@@ -268,7 +352,7 @@ def optimize_dispatch(
             "generation": generation + 1,
             "best_fitness": generation_best_fitness,
             "mean_fitness": generation_mean_fitness,
-            "global_best_fitness": best_fitness
+            "global_best_fitness": best_fitness,
         })
 
         if verbose and (
@@ -283,16 +367,25 @@ def optimize_dispatch(
                 f"Global best: {best_fitness:,.2f}"
             )
 
+        # ----------------------------------------------------
+        # Early stopping
+        # ----------------------------------------------------
+
         if generations_without_improvement >= stagnation_limit:
             if verbose:
                 print(
                     "\nEarly stopping: no improvement for "
                     f"{stagnation_limit} generations."
                 )
+
             break
 
         if generation == max_generations - 1:
             break
+
+        # ----------------------------------------------------
+        # Elitism
+        # ----------------------------------------------------
 
         elite_indices = np.argsort(fitness_values)[:elitism_count]
 
@@ -301,47 +394,79 @@ def optimize_dispatch(
             for index in elite_indices
         ]
 
-        while len(new_population) < population_size:
+        elite_fitness = fitness_values[elite_indices]
 
+        elite_evaluations = [
+            evaluations[index]
+            for index in elite_indices
+        ]
+
+        # ----------------------------------------------------
+        # Generate offspring
+        # ----------------------------------------------------
+
+        while len(new_population) < population_size:
             parent1 = tournament_selection(
                 population,
                 fitness_values,
-                rng
+                rng,
             )
 
             parent2 = tournament_selection(
                 population,
                 fitness_values,
-                rng
+                rng,
             )
 
             child1, child2 = crossover(
                 parent1,
                 parent2,
-                rng
+                rng,
+                availability=nominal_scenario,
             )
 
-            child1 = mutate(child1, rng)
+            child1 = mutate(
+                child1,
+                rng,
+                availability=nominal_scenario,
+            )
+
             new_population.append(child1)
 
             if len(new_population) < population_size:
-                child2 = mutate(child2, rng)
+                child2 = mutate(
+                    child2,
+                    rng,
+                    availability=nominal_scenario,
+                )
+
                 new_population.append(child2)
 
         population = np.asarray(new_population, dtype=float)
 
+        fitness_values = elite_fitness
+        evaluations = elite_evaluations
+
+    # ========================================================
+    # Final result
+    # ========================================================
+
     if best_chromosome is None or best_evaluation is None:
         raise RuntimeError("GA did not produce a valid solution.")
 
-    best_dispatch = decode_chromosome(best_chromosome)
+    best_dispatch = decode_chromosome(
+        best_chromosome,
+        availability=nominal_scenario,
+    )
 
     if verbose:
-        print("\n" + "=" * 60)
+        print("\n" + "=" * 70)
         print("GENETIC ALGORITHM COMPLETED")
-        print("=" * 60)
-        print("Configuration: C002")
+        print("=" * 70)
+        print("Configuration: system_config.py")
         print("Population size:", population_size)
         print("Maximum generations:", max_generations)
+        print("Crossover probability:", BEST_CROSSOVER_PROBABILITY)
         print("Mutation probability:", BEST_MUTATION_PROBABILITY)
         print("Stagnation limit:", stagnation_limit)
         print("Planning horizon:", f"{horizon_hours} hour(s)")
@@ -350,12 +475,12 @@ def optimize_dispatch(
 
         print(
             "Weighted operating cost:",
-            f"{best_evaluation['weighted_operating_cost']:,.2f}"
+            f"{best_evaluation['weighted_operating_cost']:,.2f}",
         )
 
         print(
             "Weighted unserved EV energy:",
-            f"{best_evaluation['weighted_unserved_ev_kwh']:.2f} kWh"
+            f"{best_evaluation['weighted_unserved_ev_kwh']:.2f} kWh",
         )
 
     return {
@@ -367,17 +492,77 @@ def optimize_dispatch(
         "generations_completed": len(history),
         "horizon_hours": horizon_hours,
         "configuration": {
-            "candidate_id": "C002",
+            "candidate_id": "system_config",
             "population_size": population_size,
             "max_generations": max_generations,
+            "crossover_probability": BEST_CROSSOVER_PROBABILITY,
             "mutation_probability": BEST_MUTATION_PROBABILITY,
-            "stagnation_limit": stagnation_limit
-        }
+            "stagnation_limit": stagnation_limit,
+        },
     }
 
 
 # ============================================================
-# Monthly scenario selection
+# Event normalization helper
+# ============================================================
+
+def normalize_failure_events(events):
+    """
+    Ensure failure event records include start_time, end_time, and outage_class.
+    Handles both interval-level event logs and summary event tables.
+    """
+    base_required = {
+        "event_id",
+        "component",
+        "event_type",
+        "start_time",
+        "announced",
+    }
+
+    missing_base = base_required - set(events.columns)
+
+    if missing_base:
+        raise ValueError(
+            f"Missing required event columns: {sorted(missing_base)}"
+        )
+
+    df = events[events["event_type"] == "failure"].copy()
+
+    if df.empty:
+        raise ValueError("Failure-event data is empty.")
+
+    df["start_time"] = pd.to_datetime(df["start_time"], errors="raise")
+
+    if "end_time" in df.columns:
+        df["end_time"] = pd.to_datetime(df["end_time"], errors="raise")
+
+    else:
+        agg_dict = {
+            "component": ("component", "first"),
+            "event_type": ("event_type", "first"),
+            "start_time": ("start_time", "min"),
+            "end_time": (
+                "start_time",
+                lambda s: s.max() + pd.Timedelta(hours=1),
+            ),
+            "announced": ("announced", "max"),
+        }
+
+        if "outage_class" in df.columns:
+            agg_dict["outage_class"] = ("outage_class", "first")
+
+        df = df.groupby("event_id", as_index=False).agg(**agg_dict)
+
+    if "outage_class" not in df.columns:
+        df["outage_class"] = df["component"].apply(
+            lambda c: "charger" if "charger" in str(c) else "critical"
+        )
+
+    return df
+
+
+# ============================================================
+# Scenario selection
 # ============================================================
 
 def select_test_windows(simulation_data, events):
@@ -387,7 +572,7 @@ def select_test_windows(simulation_data, events):
     max_start = len(data) - TEST_WINDOW_HOURS
 
     if max_start < 0:
-        raise ValueError("Monthly dataset is shorter than 12 hours.")
+        raise ValueError("Simulation dataset is shorter than 12 hours.")
 
     windows = {}
 
@@ -399,7 +584,7 @@ def select_test_windows(simulation_data, events):
             windows[start_index] = {
                 "start_index": start_index,
                 "start_time": start_time,
-                "labels": []
+                "labels": [],
             }
 
         if label not in windows[start_index]["labels"]:
@@ -407,7 +592,6 @@ def select_test_windows(simulation_data, events):
 
     # Every recorded failure event, including announced events.
     for _, event in events.iterrows():
-
         matching = np.flatnonzero(
             timestamps >= event["start_time"]
         )
@@ -462,7 +646,6 @@ def select_test_windows(simulation_data, events):
     normal_candidates = []
 
     for index in range(max_start + 1):
-
         window = data.iloc[
             index:index + TEST_WINDOW_HOURS
         ]
@@ -472,6 +655,7 @@ def select_test_windows(simulation_data, events):
         ).all()
 
         window_start = timestamps.iloc[index]
+
         window_end = window_start + pd.Timedelta(
             hours=TEST_WINDOW_HOURS
         )
@@ -488,6 +672,7 @@ def select_test_windows(simulation_data, events):
         normal_index = normal_candidates[
             len(normal_candidates) // 2
         ]
+
         add_window(normal_index, "normal_operation")
 
     # Reproducible random samples.
@@ -502,25 +687,25 @@ def select_test_windows(simulation_data, events):
     if available_indices:
         random_count = min(
             RANDOM_WINDOWS,
-            len(available_indices)
+            len(available_indices),
         )
 
         selected = rng.choice(
             available_indices,
             size=random_count,
-            replace=False
+            replace=False,
         )
 
         for index in selected:
-            add_window(index, "random_monthly_sample")
+            add_window(index, "random_sample")
 
     selected_windows = sorted(
         windows.values(),
-        key=lambda item: item["start_index"]
+        key=lambda item: item["start_index"],
     )
 
     print("\n" + "=" * 70)
-    print("MONTHLY TEST WINDOWS")
+    print("SCENARIO TEST WINDOWS")
     print("=" * 70)
 
     for number, window in enumerate(selected_windows, start=1):
@@ -542,7 +727,6 @@ def calculate_charger_availability(window_data):
     metrics = {}
 
     for charger, column in CHARGER_DATA_COLUMNS.items():
-
         availability_values = window_data[column].astype(int)
 
         available_hours = int(availability_values.sum())
@@ -586,17 +770,15 @@ def create_test_availability(
     current_row,
     current_timestamp,
     future_timestamps,
-    events
+    events,
 ):
     availability = pd.DataFrame(
         1,
         index=future_timestamps,
         columns=AVAILABILITY_COLUMNS,
-        dtype=int
+        dtype=int,
     )
 
-    # Carry forward the currently observed state.
-    # Unknown future failures are deliberately not exposed.
     for component, data_column in AVAILABILITY_DATA_COLUMNS.items():
         current_value = int(current_row[data_column])
 
@@ -618,7 +800,6 @@ def create_test_availability(
     ]
 
     for _, event in announced_events.iterrows():
-
         component = str(event["component"])
 
         if component not in availability.columns:
@@ -628,7 +809,7 @@ def create_test_availability(
 
         outage_start = max(
             event["start_time"],
-            current_timestamp
+            current_timestamp,
         )
 
         outage_end = event["end_time"]
@@ -649,7 +830,7 @@ def create_test_availability(
 
 def update_estimated_battery_energy(
     battery_energy,
-    dispatch_row
+    dispatch_row,
 ):
     charge_efficiency = cfg.BATTERY_CHARGE_EFFICIENCY
     discharge_efficiency = cfg.BATTERY_DISCHARGE_EFFICIENCY
@@ -663,21 +844,23 @@ def update_estimated_battery_energy(
         - discharge / discharge_efficiency
     ) * time_step
 
-    return float(np.clip(
-        battery_energy,
-        cfg.BATTERY_MIN_ENERGY_KWH,
-        cfg.BATTERY_MAX_ENERGY_KWH
-    ))
+    return float(
+        np.clip(
+            battery_energy,
+            cfg.BATTERY_MIN_ENERGY_KWH,
+            cfg.BATTERY_MAX_ENERGY_KWH,
+        )
+    )
 
 
 # ============================================================
-# Monthly scenario testing
+# Scenario testing
 # ============================================================
 
 def run_monthly_scenario_tests():
 
     print("\n" + "=" * 70)
-    print("C002 MONTHLY SCENARIO COMPATIBILITY TEST")
+    print("GA SCENARIO COMPATIBILITY TEST (system_config.py PARAMETERS)")
     print("=" * 70)
 
     # --------------------------------------------------------
@@ -699,40 +882,8 @@ def run_monthly_scenario_tests():
     if not events_file.exists():
         raise FileNotFoundError(events_file)
 
-    events = pd.read_csv(events_file)
-
-    required_event_columns = {
-        "event_id",
-        "component",
-        "event_type",
-        "start_time",
-        "end_time",
-        "announced",
-        "outage_class"
-    }
-
-    missing_event_columns = (
-        required_event_columns - set(events.columns)
-    )
-
-    if missing_event_columns:
-        raise ValueError(
-            f"Missing event columns: {sorted(missing_event_columns)}"
-        )
-
-    events["start_time"] = pd.to_datetime(
-        events["start_time"],
-        errors="raise"
-    )
-
-    events["end_time"] = pd.to_datetime(
-        events["end_time"],
-        errors="raise"
-    )
-
-    events = events[
-        events["event_type"] == "failure"
-    ].copy()
+    raw_events = pd.read_csv(events_file)
+    events = normalize_failure_events(raw_events)
 
     if simulation_data.empty or events.empty:
         raise ValueError(
@@ -784,7 +935,6 @@ def run_monthly_scenario_tests():
 
     # Validate charger availability values.
     for column in CHARGER_DATA_COLUMNS.values():
-
         values = simulation_data[column].dropna().unique()
 
         if not set(values).issubset({0, 1}):
@@ -805,7 +955,7 @@ def run_monthly_scenario_tests():
         solar_model,
         ev_model,
         solar_features,
-        ev_features
+        ev_features,
     ) = pipeline.load_forecasting_artifacts()
 
     print("\nForecasting models loaded.")
@@ -818,16 +968,16 @@ def run_monthly_scenario_tests():
 
     windows = select_test_windows(
         simulation_data,
-        events
+        events,
     )
 
     output_directory = (
-        Path("results") / "monthly_optimizer_tests"
+        Path(cfg.RESULTS_DIR) / "optimizer_stress_tests"
     )
 
     output_directory.mkdir(
         parents=True,
-        exist_ok=True
+        exist_ok=True,
     )
 
     optimisation_records = []
@@ -843,7 +993,6 @@ def run_monthly_scenario_tests():
     # --------------------------------------------------------
 
     for window_number, window in enumerate(windows, start=1):
-
         start_index = window["start_index"]
 
         window_data = simulation_data.iloc[
@@ -867,7 +1016,6 @@ def run_monthly_scenario_tests():
         print("End:", window_end)
         print("Scenario:", ", ".join(window["labels"]))
 
-        # Calculate charger availability for this window.
         charger_window_metrics = calculate_charger_availability(
             window_data
         )
@@ -877,7 +1025,7 @@ def run_monthly_scenario_tests():
             "window_start": window_start,
             "window_end": window_end,
             "scenario": ", ".join(window["labels"]),
-            **charger_window_metrics
+            **charger_window_metrics,
         })
 
         print("\nCharger availability:")
@@ -894,19 +1042,17 @@ def run_monthly_scenario_tests():
 
         print(
             "Mean available chargers:",
-            f"{charger_window_metrics['mean_available_chargers']:.2f}"
+            f"{charger_window_metrics['mean_available_chargers']:.2f}",
         )
 
-        # Reset battery for every independent window.
         battery_energy = cfg.BATTERY_INITIAL_ENERGY_KWH
 
-        # Historical observations before the window are available.
         history = pd.concat(
             [
                 historical_data,
-                simulation_data.iloc[:start_index]
+                simulation_data.iloc[:start_index],
             ],
-            ignore_index=True
+            ignore_index=True,
         )
 
         history = history.sort_values(
@@ -919,7 +1065,6 @@ def run_monthly_scenario_tests():
             )
 
         for hour_index, current_row in window_data.iterrows():
-
             completed_ga_runs += 1
 
             current_timestamp = pd.Timestamp(
@@ -934,11 +1079,11 @@ def run_monthly_scenario_tests():
             print("Timestamp:", current_timestamp)
             print(
                 "Battery energy:",
-                f"{battery_energy:.2f} kWh"
+                f"{battery_energy:.2f} kWh",
             )
             print(
                 "Overall progress:",
-                f"{completed_ga_runs}/{total_ga_runs}"
+                f"{completed_ga_runs}/{total_ga_runs}",
             )
 
             # ------------------------------------------------
@@ -952,7 +1097,7 @@ def run_monthly_scenario_tests():
                     solar_model=solar_model,
                     ev_model=ev_model,
                     solar_features=solar_features,
-                    ev_features=ev_features
+                    ev_features=ev_features,
                 )
             )
 
@@ -985,7 +1130,7 @@ def run_monthly_scenario_tests():
                 current_row=current_row,
                 current_timestamp=current_timestamp,
                 future_timestamps=future_timestamps,
-                events=events
+                events=events,
             )
 
             # ------------------------------------------------
@@ -996,7 +1141,7 @@ def run_monthly_scenario_tests():
                 forecast=forecast,
                 simulation_data=simulation_data,
                 future_timestamps=future_timestamps,
-                component_availability=component_availability
+                component_availability=component_availability,
             )
 
             if not scenarios:
@@ -1005,7 +1150,7 @@ def run_monthly_scenario_tests():
                 )
 
             # ------------------------------------------------
-            # Run C002 optimiser
+            # Run GA optimiser
             # ------------------------------------------------
 
             ga_start = time.perf_counter()
@@ -1017,7 +1162,7 @@ def run_monthly_scenario_tests():
                 initial_battery_energy=battery_energy,
                 random_seed=TEST_SEED + completed_ga_runs,
                 verbose=False,
-                horizon_hours=PLANNING_HORIZON_HOURS
+                horizon_hours=PLANNING_HORIZON_HOURS,
             )
 
             ga_runtime = time.perf_counter() - ga_start
@@ -1038,12 +1183,11 @@ def run_monthly_scenario_tests():
 
             next_battery_energy = update_estimated_battery_energy(
                 battery_energy,
-                first_dispatch
+                first_dispatch,
             )
 
             evaluation = result["best_evaluation"]
 
-            # Record individual charger availability at this timestamp.
             charger_hour_availability = {
                 f"{charger}_available": int(current_row[column])
                 for charger, column in CHARGER_DATA_COLUMNS.items()
@@ -1068,11 +1212,11 @@ def run_monthly_scenario_tests():
                 "best_fitness": result["best_fitness"],
                 "weighted_operating_cost": evaluation.get(
                     "weighted_operating_cost",
-                    np.nan
+                    np.nan,
                 ),
                 "weighted_unserved_ev_kwh": evaluation.get(
                     "weighted_unserved_ev_kwh",
-                    np.nan
+                    np.nan,
                 ),
                 "generations_completed": (
                     result["generations_completed"]
@@ -1086,7 +1230,7 @@ def run_monthly_scenario_tests():
                 "ev_charging_power_kw": first_dispatch["ev_charging_power_kw"],
                 **charger_hour_availability,
                 "available_charger_count": available_charger_count,
-                **charger_window_metrics
+                **charger_window_metrics,
             }
 
             optimisation_records.append(record)
@@ -1100,38 +1244,39 @@ def run_monthly_scenario_tests():
                     "window": window_number,
                     "timestamp": current_timestamp,
                     "scenario": ", ".join(window["labels"]),
-                    **convergence
+                    **convergence,
                 })
 
             print(
                 "Best fitness:",
-                f"{result['best_fitness']:,.2f}"
+                f"{result['best_fitness']:,.2f}",
             )
+
             print(
                 "Weighted operating cost:",
-                f"{record['weighted_operating_cost']:,.2f}"
+                f"{record['weighted_operating_cost']:,.2f}",
             )
+
             print(
                 "Weighted unserved EV:",
-                f"{record['weighted_unserved_ev_kwh']:.2f} kWh"
+                f"{record['weighted_unserved_ev_kwh']:.2f} kWh",
             )
+
             print(
                 "Available chargers:",
-                f"{available_charger_count}/5"
+                f"{available_charger_count}/5",
             )
+
             print(
                 "GA runtime:",
-                f"{ga_runtime:.2f} seconds"
+                f"{ga_runtime:.2f} seconds",
             )
 
-            # Update battery estimate for the next hour.
             battery_energy = next_battery_energy
 
-            # Append the actual observation only after this
-            # hour's forecast and optimisation have completed.
             updated_history = pipeline.append_observation_to_history(
                 history,
-                current_row
+                current_row,
             )
 
             if updated_history is not None:
@@ -1154,30 +1299,30 @@ def run_monthly_scenario_tests():
     )
 
     optimisation_path = (
-        output_directory / "monthly_optimisation_results.csv"
+        output_directory / "optimisation_results.csv"
     )
 
     convergence_path = (
-        output_directory / "monthly_convergence_history.csv"
+        output_directory / "convergence_history.csv"
     )
 
     charger_window_path = (
-        output_directory / "monthly_charger_availability.csv"
+        output_directory / "charger_availability.csv"
     )
 
     optimisation_df.to_csv(
         optimisation_path,
-        index=False
+        index=False,
     )
 
     convergence_df.to_csv(
         convergence_path,
-        index=False
+        index=False,
     )
 
     charger_window_df.to_csv(
         charger_window_path,
-        index=False
+        index=False,
     )
 
     # ========================================================
@@ -1193,11 +1338,10 @@ def run_monthly_scenario_tests():
             mean_operating_cost=("weighted_operating_cost", "mean"),
             mean_unserved_ev_kwh=("weighted_unserved_ev_kwh", "mean"),
             mean_ga_runtime_seconds=("ga_runtime_seconds", "mean"),
-            total_ga_runtime_seconds=("ga_runtime_seconds", "sum")
+            total_ga_runtime_seconds=("ga_runtime_seconds", "sum"),
         )
     )
 
-    # Add charger availability statistics to the scenario summary.
     charger_summary = (
         charger_window_df
         .groupby("scenario", as_index=False)
@@ -1205,29 +1349,29 @@ def run_monthly_scenario_tests():
             **{
                 f"mean_{charger}_availability_percent": (
                     f"{charger}_availability_percent",
-                    "mean"
+                    "mean",
                 )
                 for charger in CHARGER_DATA_COLUMNS
             },
             mean_available_chargers=(
                 "mean_available_chargers",
-                "mean"
+                "mean",
             ),
             mean_all_chargers_available_hours=(
                 "all_chargers_available_hours",
-                "mean"
+                "mean",
             ),
             mean_no_chargers_available_hours=(
                 "no_chargers_available_hours",
-                "mean"
-            )
+                "mean",
+            ),
         )
     )
 
     summary_df = summary_df.merge(
         charger_summary,
         on="scenario",
-        how="left"
+        how="left",
     )
 
     summary_path = (
@@ -1236,7 +1380,7 @@ def run_monthly_scenario_tests():
 
     summary_df.to_csv(
         summary_path,
-        index=False
+        index=False,
     )
 
     # ========================================================
@@ -1245,11 +1389,13 @@ def run_monthly_scenario_tests():
 
     report = {
         "configuration": {
-            "candidate_id": "C002",
+            "candidate_id": "system_config",
+            "random_seed": TEST_SEED,
             "population_size": BEST_POPULATION_SIZE,
             "max_generations": BEST_MAX_GENERATIONS,
+            "crossover_probability": BEST_CROSSOVER_PROBABILITY,
             "mutation_probability": BEST_MUTATION_PROBABILITY,
-            "stagnation_limit": BEST_STAGNATION_LIMIT
+            "stagnation_limit": BEST_STAGNATION_LIMIT,
         },
         "test_settings": {
             "dataset_intervals": len(simulation_data),
@@ -1257,7 +1403,7 @@ def run_monthly_scenario_tests():
             "hours_per_window": TEST_WINDOW_HOURS,
             "planning_horizon_hours": PLANNING_HORIZON_HOURS,
             "optimisations_per_window": TEST_WINDOW_HOURS,
-            "total_optimisations": len(optimisation_df)
+            "total_optimisations": len(optimisation_df),
         },
         "performance": {
             "total_ga_runtime_seconds": total_runtime,
@@ -1266,7 +1412,7 @@ def run_monthly_scenario_tests():
             ),
             "sum_of_weighted_unserved_ev_kwh": float(
                 optimisation_df["weighted_unserved_ev_kwh"].sum()
-            )
+            ),
         },
         "charger_availability": {
             charger: {
@@ -1279,11 +1425,11 @@ def run_monthly_scenario_tests():
                 ),
                 "availability_percent": float(
                     simulation_data[column].mean() * 100
-                )
+                ),
             }
             for charger, column in CHARGER_DATA_COLUMNS.items()
         },
-        "output_directory": str(output_directory)
+        "output_directory": str(output_directory),
     }
 
     report_path = (
@@ -1295,7 +1441,7 @@ def run_monthly_scenario_tests():
             report,
             file,
             indent=4,
-            default=str
+            default=str,
         )
 
     # ========================================================
@@ -1308,10 +1454,12 @@ def run_monthly_scenario_tests():
     print("Independent windows:", len(windows))
     print("Optimisation runs:", len(optimisation_df))
     print("Total GA runtime:", f"{total_runtime:.2f} seconds")
+
     print(
         "Average GA runtime:",
-        f"{optimisation_df['ga_runtime_seconds'].mean():.2f} seconds"
+        f"{optimisation_df['ga_runtime_seconds'].mean():.2f} seconds",
     )
+
     print("Results:", optimisation_path)
     print("Convergence:", convergence_path)
     print("Charger availability:", charger_window_path)

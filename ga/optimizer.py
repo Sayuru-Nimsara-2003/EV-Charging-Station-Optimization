@@ -1,16 +1,51 @@
+import os
+import atexit
+from concurrent.futures import ProcessPoolExecutor
+
 import numpy as np
 
 from config import system_config as cfg
 from ga.chromosome import (
     create_initial_population,
-    decode_chromosome
+    decode_chromosome,
 )
 from ga.fitness import evaluate_chromosome
 from ga.operators import (
     tournament_selection,
     crossover,
-    mutate
+    mutate,
 )
+
+
+_POOL = None
+_POOL_WORKERS = None
+
+
+def _eval_chromosome_worker(args):
+    """Top-level picklable worker function for parallel fitness evaluation."""
+    chromosome, scenarios, initial_battery_energy = args
+
+    return evaluate_chromosome(
+        chromosome=chromosome,
+        scenarios=scenarios,
+        initial_battery_energy=initial_battery_energy,
+        return_details=False,
+    )
+
+
+def _get_executor(num_workers):
+    """Returns a persistent ProcessPoolExecutor reused across rolling intervals."""
+    global _POOL, _POOL_WORKERS
+
+    if _POOL is None or _POOL_WORKERS != num_workers:
+        if _POOL is not None:
+            _POOL.shutdown(wait=False)
+
+        _POOL = ProcessPoolExecutor(max_workers=num_workers)
+        _POOL_WORKERS = num_workers
+        atexit.register(_POOL.shutdown, wait=False)
+
+    return _POOL
 
 
 # ============================================================
@@ -20,31 +55,42 @@ from ga.operators import (
 def evaluate_population(
     population,
     scenarios,
-    initial_battery_energy=None
+    initial_battery_energy=None,
+    executor=None,
 ):
     """
     Evaluate every chromosome in the population.
 
     Lower fitness values are better.
     """
+    if len(population) == 0:
+        return np.asarray([], dtype=float), []
 
-    evaluations = []
+    if executor is not None and len(population) > 1:
+        tasks = [
+            (chromosome, scenarios, initial_battery_energy)
+            for chromosome in population
+        ]
 
-    for chromosome in population:
-
-        result = evaluate_chromosome(
-            chromosome=chromosome,
-            scenarios=scenarios,
-            initial_battery_energy=initial_battery_energy,
-            return_details=False
+        evaluations = list(
+            executor.map(_eval_chromosome_worker, tasks)
         )
 
-        evaluations.append(result)
+    else:
+        evaluations = [
+            evaluate_chromosome(
+                chromosome=chromosome,
+                scenarios=scenarios,
+                initial_battery_energy=initial_battery_energy,
+                return_details=False,
+            )
+            for chromosome in population
+        ]
 
-    fitness_values = np.asarray([
-        result["fitness"]
-        for result in evaluations
-    ], dtype=float)
+    fitness_values = np.asarray(
+        [result["fitness"] for result in evaluations],
+        dtype=float,
+    )
 
     if not np.all(np.isfinite(fitness_values)):
         raise ValueError(
@@ -65,7 +111,7 @@ def optimize_dispatch(
     initial_battery_energy=None,
     random_seed=None,
     verbose=True,
-    horizon_hours=None
+    horizon_hours=None,
 ):
     """
     Optimise an energy dispatch schedule using a GA.
@@ -75,7 +121,6 @@ def optimize_dispatch(
 
     Supports normal and shorter emergency optimisation horizons.
     """
-
     if scenarios is None or len(scenarios) == 0:
         raise ValueError("At least one scenario is required.")
 
@@ -181,16 +226,27 @@ def optimize_dispatch(
         initial_battery_energy_kwh=initial_battery_energy,
         availability=nominal_scenario,
         rng=rng,
-        horizon_hours=horizon_hours
+        horizon_hours=horizon_hours,
     )
 
     if population.shape != (
         population_size,
-        horizon_hours * cfg.GA_GENES_PER_HOUR
+        horizon_hours * cfg.GA_GENES_PER_HOUR,
     ):
         raise ValueError(
             "Initial population has an unexpected shape."
         )
+
+    # --------------------------------------------------------
+    # Parallel worker pool setup
+    # --------------------------------------------------------
+
+    num_workers = min(
+        max(1, (os.cpu_count() or 4) - 1),
+        population_size,
+    )
+
+    executor = _get_executor(num_workers) if num_workers > 1 else None
 
     # --------------------------------------------------------
     # Best-solution tracking
@@ -203,17 +259,40 @@ def optimize_dispatch(
     generations_without_improvement = 0
     history = []
 
+    fitness_values = None
+    evaluations = None
+
     # --------------------------------------------------------
     # Evolutionary process
     # --------------------------------------------------------
 
     for generation in range(max_generations):
 
-        fitness_values, evaluations = evaluate_population(
-            population=population,
-            scenarios=scenarios,
-            initial_battery_energy=initial_battery_energy
-        )
+        if generation == 0:
+            fitness_values, evaluations = evaluate_population(
+                population=population,
+                scenarios=scenarios,
+                initial_battery_energy=initial_battery_energy,
+                executor=executor,
+            )
+
+        else:
+            # Elites at [:elitism_count] are unchanged; only evaluate new offspring
+            child_fitness, child_evaluations = evaluate_population(
+                population=population[elitism_count:],
+                scenarios=scenarios,
+                initial_battery_energy=initial_battery_energy,
+                executor=executor,
+            )
+
+            fitness_values = np.concatenate([
+                fitness_values[:elitism_count],
+                child_fitness,
+            ])
+
+            evaluations = (
+                evaluations[:elitism_count] + child_evaluations
+            )
 
         generation_best_index = int(
             np.argmin(fitness_values)
@@ -242,21 +321,19 @@ def optimize_dispatch(
         improved = generation_best_fitness < best_fitness
 
         if improved:
-
             best_fitness = generation_best_fitness
             best_chromosome = generation_best_chromosome.copy()
             best_evaluation = generation_best_evaluation
             generations_without_improvement = 0
 
         else:
-
             generations_without_improvement += 1
 
         history.append({
             "generation": generation + 1,
             "best_fitness": generation_best_fitness,
             "mean_fitness": generation_mean_fitness,
-            "global_best_fitness": best_fitness
+            "global_best_fitness": best_fitness,
         })
 
         if verbose and (
@@ -276,7 +353,6 @@ def optimize_dispatch(
         # ----------------------------------------------------
 
         if generations_without_improvement >= stagnation_limit:
-
             if verbose:
                 print(
                     "\nEarly stopping: no improvement for "
@@ -292,12 +368,17 @@ def optimize_dispatch(
         # Elitism
         # ----------------------------------------------------
 
-        elite_indices = np.argsort(fitness_values)[
-            :elitism_count
-        ]
+        elite_indices = np.argsort(fitness_values)[:elitism_count]
 
         new_population = [
             population[index].copy()
+            for index in elite_indices
+        ]
+
+        elite_fitness = fitness_values[elite_indices]
+
+        elite_evaluations = [
+            evaluations[index]
             for index in elite_indices
         ]
 
@@ -306,43 +387,46 @@ def optimize_dispatch(
         # ----------------------------------------------------
 
         while len(new_population) < population_size:
-
             parent1 = tournament_selection(
                 population,
                 fitness_values,
-                rng
+                rng,
             )
 
             parent2 = tournament_selection(
                 population,
                 fitness_values,
-                rng
+                rng,
             )
 
             child1, child2 = crossover(
                 parent1,
                 parent2,
                 rng,
-                availability=nominal_scenario
+                availability=nominal_scenario,
             )
 
             child1 = mutate(
                 child1,
                 rng,
-                availability=nominal_scenario
+                availability=nominal_scenario,
             )
+
             new_population.append(child1)
 
             if len(new_population) < population_size:
-
                 child2 = mutate(
                     child2,
                     rng,
-                    availability=nominal_scenario
+                    availability=nominal_scenario,
                 )
+
                 new_population.append(child2)
 
         population = np.asarray(new_population, dtype=float)
+
+        fitness_values = elite_fitness
+        evaluations = elite_evaluations
 
     # --------------------------------------------------------
     # Final result
@@ -353,7 +437,7 @@ def optimize_dispatch(
 
     best_dispatch = decode_chromosome(
         best_chromosome,
-        availability=nominal_scenario
+        availability=nominal_scenario,
     )
 
     if verbose:
@@ -363,13 +447,15 @@ def optimize_dispatch(
         print("Planning horizon:", f"{horizon_hours} hour(s)")
         print("Best fitness:", f"{best_fitness:,.2f}")
         print("Generations completed:", len(history))
+
         print(
             "Weighted operating cost:",
-            f"{best_evaluation['weighted_operating_cost']:,.2f}"
+            f"{best_evaluation['weighted_operating_cost']:,.2f}",
         )
+
         print(
             "Weighted unserved EV energy:",
-            f"{best_evaluation['weighted_unserved_ev_kwh']:.2f} kWh"
+            f"{best_evaluation['weighted_unserved_ev_kwh']:.2f} kWh",
         )
 
     return {
@@ -379,5 +465,5 @@ def optimize_dispatch(
         "best_evaluation": best_evaluation,
         "history": history,
         "generations_completed": len(history),
-        "horizon_hours": horizon_hours
+        "horizon_hours": horizon_hours,
     }

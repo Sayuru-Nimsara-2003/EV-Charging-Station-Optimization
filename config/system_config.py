@@ -18,11 +18,11 @@ for directory in (DATA_DIR, MODEL_DIR, RESULTS_DIR):
 # General simulation configuration
 # ============================================================
 
-RANDOM_SEED = 42
+RANDOM_SEED = 100
 
 SIMULATION_START_DATE = "2026-01-01"
 
-SIMULATION_DAYS = 7
+SIMULATION_DAYS = 90
 INTERVALS_PER_DAY = 24
 SIMULATION_INTERVALS = SIMULATION_DAYS * INTERVALS_PER_DAY
 

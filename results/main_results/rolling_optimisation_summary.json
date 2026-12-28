@@ -1,0 +1,11 @@
+{
+    "simulation_days": 7,
+    "simulation_intervals": 168,
+    "forecast_horizon_hours": 24,
+    "population_size": 30,
+    "maximum_generations": 40,
+    "full_ga_configuration": true,
+    "total_optimisations": 168,
+    "event_triggered_optimisations": 19,
+    "failure_aware_intervals": 32
+}

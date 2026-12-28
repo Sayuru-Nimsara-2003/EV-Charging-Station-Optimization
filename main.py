@@ -15,11 +15,13 @@ from ga.fitness import create_forecast_scenarios
 from ga.optimizer import optimize_dispatch
 from simulation.energy_simulator import (
     simulate_hour,
-    calculate_simulation_metrics
+    calculate_simulation_metrics,
+    get_available_chargers
 )
 from control.event_manager import EventManager
 from control.failure_monitor import FailureMonitor
 from control.adaptive_controller import AdaptiveController
+
 
 
 # ============================================================
@@ -41,7 +43,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 
 MODEL_DIR = cfg.MODEL_DIR
 DATA_DIR = cfg.DATA_DIR
-RESULTS_DIR = cfg.RESULTS_DIR / "main_results"
+RESULTS_DIR = cfg.RESULTS_DIR / "main_results" / str(cfg.RANDOM_SEED)
 
 RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -762,9 +764,13 @@ def run_rolling_simulation(
             effective_availability=effective_current
         )
 
-        # 1. Serve real-time actual EV demand (simulate_hour caps by available charger capacity)
-        current_dispatch["ev_charging_power_kw"] = (
-            actual_interval["ev_demand_kwh"] / cfg.TIME_STEP_HOURS
+        # 1. Determine available charger capacity first
+        _, avail_charger_kw, charger_efficiency = get_available_chargers(actual_interval)
+
+        # Serve real-time actual EV demand, capped by available charger capacity
+        raw_ev_demand_kw = actual_interval["ev_demand_kwh"] / cfg.TIME_STEP_HOURS
+        current_dispatch["ev_charging_power_kw"] = float(
+            min(raw_ev_demand_kw, avail_charger_kw)
         )
 
         # 2. Enforce generator outage if generator is unavailable
@@ -772,27 +778,17 @@ def run_rolling_simulation(
             current_dispatch["generator_output_kw"] = 0.0
             current_dispatch["generator_on"] = 0
 
-        # 3. Balance non-PV supply to actual real-time net load so power isn't wasted
+        # 3. Balance non-PV supply to actual real-time net load (accounting for charger efficiency)
         pv_actual_kw = (
             actual_interval["solar_generation_kwh"] / cfg.TIME_STEP_HOURS
             if actual_interval.get("pv_system_available", 1) == 1
             else 0.0
         )
 
-        # Estimate deliverable EV power given real-time charger availability
-        charger_power_map = {
-            "dc_charger_1_available": cfg.DC_CHARGER_1_POWER_KW,
-            "dc_charger_2_available": cfg.DC_CHARGER_2_POWER_KW,
-            "ac_charger_1_available": cfg.AC_CHARGER_1_POWER_KW,
-            "ac_charger_2_available": cfg.AC_CHARGER_2_POWER_KW,
-            "ac_charger_3_available": cfg.AC_CHARGER_3_POWER_KW,
-        }
-        avail_charger_kw = sum(
-            power for col, power in charger_power_map.items()
-            if actual_interval.get(col, 1) == 1
-        )
+        _, avail_charger_kw, charger_efficiency = get_available_chargers(actual_interval)
         effective_ev_kw = min(current_dispatch["ev_charging_power_kw"], avail_charger_kw)
-        total_real_load_kw = effective_ev_kw + current_dispatch["battery_charge_kw"]
+        ev_ac_load_kw = effective_ev_kw / charger_efficiency if charger_efficiency > 0 else 0.0
+        total_real_load_kw = ev_ac_load_kw + current_dispatch["battery_charge_kw"]
 
         # Clip generator output so it doesn't exceed real-time net need
         if current_dispatch["generator_output_kw"] > 0:
@@ -804,6 +800,15 @@ def run_rolling_simulation(
                 current_dispatch["generator_output_kw"] = min(
                     current_dispatch["generator_output_kw"], needed_gen_kw
                 )
+
+        # Prevent unnecessary battery discharge if PV + generator already cover the load
+        remaining_after_pv_gen_kw = max(
+            0.0,
+            total_real_load_kw - pv_actual_kw - current_dispatch["generator_output_kw"]
+        )
+        current_dispatch["battery_discharge_kw"] = min(
+            current_dispatch["battery_discharge_kw"], remaining_after_pv_gen_kw
+        )
 
         # Recalculate grid import from real-time residual power balance
         if actual_interval.get("grid_available", 1) == 1:
@@ -818,6 +823,20 @@ def run_rolling_simulation(
             )
         else:
             current_dispatch["grid_import_kw"] = 0.0
+
+        # 4. Run physical simulation for the current hour
+        battery_energy_before = battery_energy
+
+        step_result = simulate_hour(
+            actual=actual_interval,
+            dispatch=current_dispatch,
+            battery_energy_kwh=battery_energy
+        )
+        step_result["timestamp"] = timestamp
+
+        battery_energy = step_result["battery_energy_end_kwh"]
+        simulation_results.append(step_result)
+
 
 
         # ----------------------------------------------------
