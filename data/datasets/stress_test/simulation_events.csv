@@ -1,0 +1,36 @@
+event_id,component,event_type,start_time,end_time,duration_hours,announced,outage_class,reason
+EVT_001,grid,failure,2026-04-01 08:00:00,2026-04-01 16:00:00,8.0,1,announced,Scheduled major grid feeder maintenance
+EVT_002,ac_charger_1,failure,2026-04-01 10:00:00,2026-04-01 17:00:00,7.0,0,unannounced,AC bay breaker trip during islanding
+EVT_003,dc_charger_1,failure,2026-04-02 15:00:00,2026-04-03 03:00:00,12.0,1,announced,Stress injection: announced dc_charger_1 outage
+EVT_004,grid,failure,2026-04-02 16:00:00,2026-04-02 23:00:00,7.0,0,unannounced,Unannounced utility grid fault during evening peak
+EVT_005,pv_system,failure,2026-04-03 07:00:00,2026-04-03 17:00:00,10.0,1,announced,Scheduled PV inverter & array inspection
+EVT_006,dc_charger_1,failure,2026-04-03 09:00:00,2026-04-03 17:00:00,8.0,0,unannounced,DC fast dispenser thermal shutdown
+EVT_007,ac_charger_3,failure,2026-04-04 07:00:00,2026-04-04 14:00:00,7.0,1,announced,Stress injection: announced ac_charger_3 outage
+EVT_008,battery,failure,2026-04-04 07:00:00,2026-04-04 16:00:00,9.0,1,announced,Scheduled BMS cell balancing maintenance
+EVT_009,grid,failure,2026-04-04 09:00:00,2026-04-04 17:00:00,8.0,0,unannounced,Sudden grid blackout during battery maintenance
+EVT_010,generator,failure,2026-04-05 06:00:00,2026-04-05 18:00:00,12.0,0,unannounced,Diesel generator fuel system fault
+EVT_011,grid,failure,2026-04-05 12:00:00,2026-04-05 18:00:00,6.0,1,announced,Scheduled substation switching
+EVT_012,dc_charger_1,failure,2026-04-06 07:00:00,2026-04-06 16:00:00,9.0,1,announced,Scheduled DC dispenser overhaul
+EVT_013,ac_charger_2,failure,2026-04-06 08:00:00,2026-04-06 16:00:00,8.0,0,unannounced,AC charger 2 communication fault
+EVT_014,ac_charger_4,failure,2026-04-06 09:00:00,2026-04-06 16:00:00,7.0,0,unannounced,AC charger 4 ground fault trip
+EVT_015,battery,failure,2026-04-06 12:00:00,2026-04-07 00:00:00,12.0,0,unannounced,Stress injection: unannounced battery outage
+EVT_016,grid,failure,2026-04-07 06:00:00,2026-04-07 16:00:00,10.0,0,unannounced,Prolonged grid storm outage
+EVT_017,pv_system,failure,2026-04-07 08:00:00,2026-04-07 14:00:00,6.0,0,unannounced,PV string combiner trip
+EVT_018,grid,failure,2026-04-08 08:00:00,2026-04-08 16:00:00,8.0,1,announced,Scheduled major grid feeder maintenance
+EVT_019,ac_charger_1,failure,2026-04-08 10:00:00,2026-04-08 17:00:00,7.0,0,unannounced,AC bay breaker trip during islanding
+EVT_020,ac_charger_4,failure,2026-04-08 13:00:00,2026-04-08 19:00:00,6.0,1,announced,Stress injection: announced ac_charger_4 outage
+EVT_021,grid,failure,2026-04-09 16:00:00,2026-04-09 23:00:00,7.0,0,unannounced,Unannounced utility grid fault during evening peak
+EVT_022,pv_system,failure,2026-04-10 07:00:00,2026-04-10 17:00:00,10.0,1,announced,Scheduled PV inverter & array inspection
+EVT_023,dc_charger_1,failure,2026-04-10 09:00:00,2026-04-10 17:00:00,8.0,0,unannounced,DC fast dispenser thermal shutdown
+EVT_024,battery,failure,2026-04-10 15:00:00,2026-04-11 00:00:00,9.0,0,unannounced,Stress injection: unannounced battery outage
+EVT_025,battery,failure,2026-04-11 07:00:00,2026-04-11 16:00:00,9.0,1,announced,Scheduled BMS cell balancing maintenance
+EVT_026,grid,failure,2026-04-11 09:00:00,2026-04-11 17:00:00,8.0,0,unannounced,Sudden grid blackout during battery maintenance
+EVT_027,generator,failure,2026-04-12 06:00:00,2026-04-12 18:00:00,12.0,0,unannounced,Diesel generator fuel system fault
+EVT_028,battery,failure,2026-04-12 09:00:00,2026-04-12 18:00:00,9.0,1,announced,Stress injection: announced battery outage
+EVT_029,grid,failure,2026-04-12 12:00:00,2026-04-12 18:00:00,6.0,1,announced,Scheduled substation switching
+EVT_030,dc_charger_1,failure,2026-04-13 07:00:00,2026-04-13 16:00:00,9.0,1,announced,Scheduled DC dispenser overhaul
+EVT_031,ac_charger_2,failure,2026-04-13 08:00:00,2026-04-13 16:00:00,8.0,0,unannounced,AC charger 2 communication fault
+EVT_032,ac_charger_4,failure,2026-04-13 09:00:00,2026-04-13 16:00:00,7.0,0,unannounced,AC charger 4 ground fault trip
+EVT_033,grid,failure,2026-04-14 06:00:00,2026-04-14 16:00:00,10.0,0,unannounced,Prolonged grid storm outage
+EVT_034,pv_system,failure,2026-04-14 08:00:00,2026-04-14 14:00:00,6.0,0,unannounced,PV string combiner trip
+EVT_035,ac_charger_3,failure,2026-04-14 12:00:00,2026-04-14 23:00:00,11.0,0,unannounced,Stress injection: unannounced ac_charger_3 outage

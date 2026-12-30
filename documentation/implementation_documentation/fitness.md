@@ -6,13 +6,13 @@ The `ga/fitness.py` module evaluates candidate dispatch schedules (chromosomes) 
 
 Rather than optimizing against a single deterministic forecast, the module evaluates each candidate schedule across **five weighted operating scenarios**. These scenarios represent potential solar generation and EV demand forecast errors, together with delays in grid outage restoration.
 
-The resulting fitness value represents the probability-weighted expected operating cost, including constraint violation and terminal battery reserve penalties. The GA minimizes this value when searching for an optimal dispatch schedule.
+The resulting fitness value represents the probability-weighted expected operating cost, including constraint violation, terminal battery reserve, and unused non-PV supply penalties. The GA minimizes this value when searching for an optimal dispatch schedule.
 
 ## 1. Stochastic Operating Scenarios
 
 ### 1.1 Scenario Generation
 
-The `create_forecast_scenarios()` function expands a single 24-hour Machine Learning (ML) forecast into five distinct operating scenarios.
+The `create_forecast_scenarios()` function expands a single Machine Learning (ML) forecast into five distinct operating scenarios.
 
 | Scenario Index | Solar Multiplier | EV Demand Multiplier | Outage Buffer (\(\Delta t_{\text{out}}\)) | Description |
 |:---:|:---:|:---:|:---:|---|
@@ -28,7 +28,7 @@ The multipliers modify the baseline forecast values to represent alternative ope
 
 **Function:** `_extend_grid_outages()`
 
-In conservative scenarios (indices `3` and `4`), grid restoration is delayed by an additional one or two time steps.
+In conservative scenarios (indices `3` and `4`), grid restoration is delayed by an additional one or two time intervals.
 
 The function identifies grid availability transitions from unavailable to available:
 
@@ -36,10 +36,10 @@ The function identifies grid availability transitions from unavailable to availa
 0 \rightarrow 1
 \]
 
-It then extends the outage by the configured number of intervals:
+It then extends the outage (`0`) by the configured number of intervals without exceeding the planning horizon:
 
-- Scenario `3`: One additional hour.
-- Scenario `4`: Two additional hours.
+- Scenario `3`: One additional interval (`+1 h`).
+- Scenario `4`: Two additional intervals (`+2 h`).
 
 This creates more conservative grid availability schedules than the baseline forecast.
 
@@ -54,11 +54,11 @@ Each scenario \(s \in \{0,1,2,3,4\}\) receives a probability weight \(w_s\), def
 The weights are validated during module initialization to satisfy:
 
 \[
-\sum_{s=0}^{4}w_s=1.0
+\sum_{s=0}^{4} w_s = 1.0
 \]
 
 \[
-w_s\geq 0
+w_s \geq 0
 \]
 
 These weights determine the contribution of each scenario to the final expected fitness value.
@@ -80,7 +80,7 @@ For an individual scenario \(s\), the function evaluates the dispatch schedule u
 The scenario fitness is calculated as:
 
 \[
-F_s=C_{\text{op},s}+P_{\text{constraint},s}+P_{\text{terminal},s}
+F_s = C_{\text{op},s} + P_{\text{constraint},s} + P_{\text{terminal},s} + P_{\text{waste},s}
 \]
 
 Where:
@@ -88,6 +88,7 @@ Where:
 - \(C_{\text{op},s}\) is the total operating cost.
 - \(P_{\text{constraint},s}\) is the constraint violation penalty.
 - \(P_{\text{terminal},s}\) is the terminal battery reserve penalty.
+- \(P_{\text{waste},s}\) is the unused non-PV supply penalty.
 
 #### A. Total Operating Cost
 
@@ -106,14 +107,10 @@ These components allow the GA to evaluate the economic consequences of different
 
 #### B. Constraint Violation Penalty
 
-The optimizer penalizes physical or operational constraint violations detected during simulation.
+The optimizer penalizes physical or operational constraint violations detected during simulation:
 
 \[
-P_{\text{constraint},s}
-=
-N_{\text{violations},s}
-\times
-\lambda_{\text{constraint}}
+P_{\text{constraint},s} = N_{\text{violations},s} \times \lambda_{\text{constraint}}
 \]
 
 Where:
@@ -125,17 +122,10 @@ Where:
 
 #### C. Terminal Battery Reserve Penalty
 
-The terminal battery penalty discourages the GA from excessively depleting the stationary battery near the end of the 24-hour optimization horizon.
+The terminal battery penalty discourages the GA from excessively depleting the stationary battery near the end of the optimization horizon:
 
 \[
-P_{\text{terminal},s}
-=
-\max\left(
-0,\;
-E_{\text{batt,init}}-E_{\text{batt,final},s}
-\right)
-\times
-\lambda_{\text{terminal}}
+P_{\text{terminal},s} = \max\left(0,\; E_{\text{batt,init}} - E_{\text{batt,final},s}\right) \times \lambda_{\text{terminal}}
 \]
 
 Where:
@@ -152,16 +142,29 @@ The `max()` operation ensures that the penalty applies only when the final batte
 
 **Design justification:** The optimizer operates using a rolling-horizon approach. A schedule that completely depletes the battery at the end of the current optimization horizon could leave the system vulnerable during the following optimization period. The terminal penalty encourages the GA to preserve battery energy for subsequent operation.
 
+#### D. Unused Non-PV Supply Penalty
+
+The waste penalty discourages schedules that commit excess diesel generator output or import utility power that cannot be absorbed by EV loads or battery charging:
+
+\[
+P_{\text{waste},s} = E_{\text{unused,non-PV},s} \times 250.0
+\]
+
+Where:
+
+- \(E_{\text{unused,non-PV},s}\) is `total_unused_non_pv_supply_kwh` reported by `calculate_simulation_metrics()`.
+- `250.0` is the penalty rate per kWh of curtailed/unabsorbed non-PV energy.
+
+**Design justification:** Penalizing unabsorbed grid or diesel generation prevents the optimizer from over-committing controllable sources above actual sink capacity, avoiding unnecessary fuel burn and export/curtailment waste.
+
 ### 2.2 Multi-Scenario Expected Fitness
 
 **Function:** `evaluate_chromosome()`
 
-After evaluating a candidate chromosome across all five scenarios, the module combines the individual fitness values using their configured probability weights.
+After evaluating a candidate chromosome across all five scenarios, the module combines the individual fitness values using their configured probability weights:
 
 \[
-F_{\text{total}}
-=
-\sum_{s=0}^{4}w_sF_s
+F_{\text{total}} = \sum_{s=0}^{4} w_s F_s
 \]
 
 Where:
@@ -169,7 +172,7 @@ Where:
 - \(F_s\) is the fitness under scenario \(s\).
 - \(w_s\) is the probability weight assigned to scenario \(s\).
 
-The resulting value represents the probability-weighted expected fitness of the candidate dispatch schedule.
+The function also computes probability-weighted expected values for operating cost (`weighted_operating_cost`), unserved EV demand (`weighted_unserved_ev_kwh`), and constraint violations (`weighted_constraint_violations`).
 
 **Design justification:** Optimizing against multiple scenarios reduces dependence on a single forecast realization. A schedule must perform well across different combinations of solar generation, EV demand, and grid availability rather than simply minimizing cost under nominal conditions.
 
@@ -210,16 +213,14 @@ This allows the validation logic to accommodate different numbers of AC charging
 Solar generation in each scenario is constrained by the physical inverter output limit:
 
 \[
-0\leq E_{\text{PV},s}(t)
-\leq
-P_{\text{PV,inv}}\times\Delta t
+0 \leq E_{\text{PV},s}(t) \leq P_{\text{PV,inv}} \times \Delta t
 \]
 
 Where:
 
 - \(E_{\text{PV},s}(t)\) is the available PV energy during time interval \(t\) under scenario \(s\).
-- \(P_{\text{PV,inv}}\) is the maximum inverter output power.
-- \(\Delta t\) is the duration of the time interval.
+- \(P_{\text{PV,inv}}\) is the maximum inverter output power (`cfg.PV_INVERTER_CAPACITY_KW`).
+- \(\Delta t\) is the duration of the time interval (`cfg.TIME_STEP_HOURS`).
 
 This prevents scenario multipliers from producing solar generation values that exceed the physical inverter capacity.
 
@@ -245,7 +246,9 @@ The module includes two important measures to reduce unnecessary computational o
 
 `evaluate_chromosome()` decodes the chromosome once using:
 
-`decode_chromosome(chromosome)`
+```python
+decode_chromosome(chromosome)
+```
 
 The resulting dispatch representation is then passed to each `evaluate_scenario()` call.
 
@@ -255,15 +258,19 @@ This avoids repeatedly decoding the same chromosome for all five scenarios.
 
 The `return_details` parameter controls whether detailed simulation results are retained.
 
-During generational evolution in `ga/optimizer.py`, the optimizer should use:
+During generational evolution in `ga/optimizer.py`, the optimizer uses:
 
-`return_details=False`
+```python
+return_details=False
+```
 
 This avoids storing full simulation DataFrames for every candidate in the population when only fitness values and aggregate metrics are needed.
 
-For the final best chromosome, the optimizer can use:
+For the final best chromosome, the optimizer uses:
 
-`return_details=True`
+```python
+return_details=True
+```
 
 This provides detailed scenario results and simulation DataFrames for further analysis, reporting, and visualization.
 
@@ -286,6 +293,6 @@ Its main dependencies and interactions are:
 
 The fitness module determines how the GA distinguishes between good and poor dispatch schedules.
 
-Its main contribution is extending conventional single-forecast optimization into a weighted multi-scenario evaluation process. By incorporating forecast uncertainty, conservative grid restoration assumptions, physical simulation, operating costs, constraint penalties, and terminal battery reserve considerations, it encourages schedules that balance economic performance with operational feasibility and resilience.
+Its main contribution is extending conventional single-forecast optimization into a weighted multi-scenario evaluation process. By incorporating forecast uncertainty, conservative grid restoration assumptions, physical simulation, operating costs, constraint penalties, terminal battery reserve considerations, and non-PV supply waste penalties, it encourages schedules that balance economic performance with operational feasibility and resilience.
 
 The resulting fitness value provides the objective signal used by the GA to select, evolve, and ultimately identify the best candidate dispatch schedule.

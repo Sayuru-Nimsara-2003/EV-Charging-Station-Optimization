@@ -1,0 +1,15 @@
+event_id,component,disconnection_time,announced,reason
+EVT_001,grid,2026-04-01 08:00:00,1,Scheduled major grid feeder maintenance
+EVT_003,dc_charger_1,2026-04-02 15:00:00,1,Stress injection: announced dc_charger_1 outage
+EVT_005,pv_system,2026-04-03 07:00:00,1,Scheduled PV inverter & array inspection
+EVT_007,ac_charger_3,2026-04-04 07:00:00,1,Stress injection: announced ac_charger_3 outage
+EVT_008,battery,2026-04-04 07:00:00,1,Scheduled BMS cell balancing maintenance
+EVT_011,grid,2026-04-05 12:00:00,1,Scheduled substation switching
+EVT_012,dc_charger_1,2026-04-06 07:00:00,1,Scheduled DC dispenser overhaul
+EVT_018,grid,2026-04-08 08:00:00,1,Scheduled major grid feeder maintenance
+EVT_020,ac_charger_4,2026-04-08 13:00:00,1,Stress injection: announced ac_charger_4 outage
+EVT_022,pv_system,2026-04-10 07:00:00,1,Scheduled PV inverter & array inspection
+EVT_025,battery,2026-04-11 07:00:00,1,Scheduled BMS cell balancing maintenance
+EVT_028,battery,2026-04-12 09:00:00,1,Stress injection: announced battery outage
+EVT_029,grid,2026-04-12 12:00:00,1,Scheduled substation switching
+EVT_030,dc_charger_1,2026-04-13 07:00:00,1,Scheduled DC dispenser overhaul

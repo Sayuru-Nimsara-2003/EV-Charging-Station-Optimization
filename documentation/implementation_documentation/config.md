@@ -1,132 +1,182 @@
-# Configuration Module (`config.py`)
+
+
+# System Configuration & Physical Parameter Specifications (`config/system_config.py`)
 
 ## Overview
-This module serves as the centralized configuration hub for the **EV Charging Station Energy Management System (EMS)** simulation and optimization framework. It defines all filesystem paths, simulation horizons, physical microgrid hardware parameters (Solar PV, Battery Energy Storage System, Utility Grid, Diesel Generator, and EV Chargers), Sri Lankan utility tariff structures (PUCSL EVC-2), and Genetic Algorithm (GA) hyperparameters.
+
+The `config/system_config.py` module serves as the single source of truth for all hardware capacities, operating limits, PUCSL EVC-2 electricity tariffs, stochastic scenario weights, Genetic Algorithm (GA) hyperparameters, fitness penalty rates, and workspace paths across the solar-battery-diesel-grid Electric Vehicle (EV) charging station Energy Management System (EMS).
+
+Rather than hardcoding physical ratings or economic rates inside individual simulation, forecasting, or optimization modules, every subsystem imports `config.system_config` as `cfg`. On module import, `validate_configuration()` runs automatically to enforce physical, electrical, and mathematical consistency across all parameters.
 
 ---
 
-## 1. Project Directory Structure
-Automatically resolves the repository root (`BASE_DIR`) and ensures required output directories exist upon import:
+## 1. Project Paths & Temporal Simulation Settings
 
-| Constant | Path | Purpose |
-| :--- | :--- | :--- |
-| `DATA_DIR` | `<BASE_DIR>/data/datasets` | Stores synthetic/historical datasets for solar, EV load, and grid events. |
-| `MODEL_DIR` | `<BASE_DIR>/ml/models` | Stores trained Machine Learning forecasting models. |
-| `RESULTS_DIR` | `<BASE_DIR>/results` | Stores simulation logs, GA dispatch schedules, and evaluation metrics. |
+### 1.1 Workspace Directory Paths
 
----
+`BASE_DIR` is resolved dynamically relative to `config/system_config.py` using `Path(__file__).resolve().parent.parent`. Three core output directories are created on import via `mkdir(parents=True, exist_ok=True)`.
 
-## 2. Simulation & Dataset Horizons
+| Constant | Resolved Path | Role |
+|---|---|---|
+| `DATA_DIR` | `<BASE_DIR>/data/datasets` | Synthetic historical, simulation, and stress-test CSV datasets. |
+| `MODEL_DIR` | `<BASE_DIR>/ml/models` | Serialized Machine Learning models (`solar_model.joblib`, `ev_model.joblib`) and feature manifests. |
+| `RESULTS_DIR` | `<BASE_DIR>/results` | Closed-loop simulation logs, stress-test reports, and evaluation outputs. |
 
-### General Simulation Parameters
-* **`RANDOM_SEED` (`42`):** Fixed seed for reproducibility across data generation, ML training, and GA runs.
-* **`SIMULATION_START_DATE` (`"2026-01-01"`):** Baseline start date for time-series indexing.
-* **`SIMULATION_DAYS` (`90`):** Total evaluation period in days.
-* **`INTERVALS_PER_DAY` (`24`) / `TIME_STEP_HOURS` (`1.0`):** Hourly simulation resolution (`2,160` total intervals).
-* **`FORECAST_HORIZON` (`24`):** Rolling lookahead window (in hours) used by the ML forecaster and GA optimizer.
+### 1.2 General & Historical Horizon Parameters
 
-### Historical Dataset Splits
-Total historical window of **90 days (`2,160` hourly samples)** partitioned chronologically for ML model development:
-* **Training (`TRAIN_DAYS`):** 60 days (`1,440` samples)
-* **Validation (`VALIDATION_DAYS`):** 15 days (`360` samples)
-* **Testing (`TEST_DAYS`):** 15 days (`360` samples)
-
----
-
-## 3. Microgrid Hardware Specifications
-
-### Solar PV System
-
-| Parameter | Value | Description |
-| :--- | :--- | :--- |
-| `PV_CAPACITY_KWP` | `60.5 kWp` | Total installed DC peak capacity of the solar array. |
-| `PV_INVERTER_CAPACITY_KW` | `60.0 kW` | Maximum AC active power output limit of the PV inverter. |
-| `PV_SYSTEM_EFFICIENCY` | `0.95` | Overall system conversion efficiency (accounting for wiring/soiling losses). |
-
-### Stationary Battery Energy Storage System (BESS)
-
-| Parameter | Value | Description |
-| :--- | :--- | :--- |
-| `BATTERY_CAPACITY_KWH` | `200.0 kWh` | Total nameplate energy capacity. |
-| `BATTERY_MIN_ENERGY_KWH` | `40.0 kWh` | Minimum allowable State of Charge (20% DoD protection limit). |
-| `BATTERY_MAX_ENERGY_KWH` | `200.0 kWh` | Maximum allowable State of Charge (100%). |
-| `BATTERY_INITIAL_ENERGY_KWH` | `120.0 kWh` | Starting energy level at $t = 0$ (60% SoC). |
-| `BATTERY_MAX_CHARGE_POWER_KW` | `100.0 kW` | Maximum charging power rate. |
-| `BATTERY_MAX_DISCHARGE_POWER_KW` | `100.0 kW` | Maximum discharging power rate. |
-| `BATTERY_CHARGE_EFFICIENCY` | `0.95` | Charging conversion efficiency ($\eta_{\text{ch}}$). |
-| `BATTERY_DISCHARGE_EFFICIENCY` | `0.95` | Discharging conversion efficiency ($\eta_{\text{dis}}$). |
-| `BATTERY_DEGRADATION_COST_PER_KWH` | `15.0 LKR/kWh` | Linear wear-and-tear cost per kWh cycled through the battery. |
-
-### Utility Grid Connection (CEB / LECO Bulk Supply)
-Modeled on an **11 kV / 400 V** three-phase bulk supply transformer:
-* **`GRID_TRANSFORMER_CAPACITY_KVA` (`100.0 kVA`):** Transformer apparent power rating.
-* **`GRID_POWER_FACTOR` (`0.85`):** Assumed operating power factor.
-* **`GRID_MAX_IMPORT_POWER_KW` (`85.0 kW`):** Maximum active power import ceiling ($100\text{ kVA} \times 0.85$).
-* **`GRID_EXPORT_ALLOWED` (`False`):** Net-metering/export to the utility grid is disabled (zero-export constraint).
-
-### Backup Diesel Generator
-* **`GENERATOR_STANDBY_CAPACITY_KVA` (`150.0 kVA`):** Standby apparent power rating.
-* **`GENERATOR_POWER_FACTOR` (`0.80`):** Generator power factor.
-* **`GENERATOR_PRIME_POWER_KW` (`120.0 kW`):** Maximum continuous active power cap ($150\text{ kVA} \times 0.80$).
-* **`GENERATOR_MINIMUM_OUTPUT_KW` (`24.0 kW`):** Minimum stable loading threshold (`20%` of prime power) to prevent wet stacking.
-* **`GENERATOR_FUEL_PRICE_PER_LITRE` (`350.0 LKR/L`):** Baseline diesel fuel cost as of `2026-01-01`.
-* **`GENERATOR_FUEL_CONSUMPTION_LITRES_PER_KWH` (`0.30 L/kWh`):** Specific fuel consumption rate (yielding an effective marginal generation cost of `105.0 LKR/kWh`).
-
-### EV Charging Infrastructure (6-Bay Hybrid Station)
-
-| Charger Type | Units | Output per Unit | Total Output | Efficiency |
-| :--- | :--- | :--- | :--- | :--- |
-| **DC Fast Charger** (Dual-port) | `1` (serves 2 bays) | `120.0 kW` | `120.0 kW` | `0.94` |
-| **AC Level 2 Charger** | `4` (serves 4 bays) | `11.0 kW` | `44.0 kW` | `0.92` |
-| **Total Station Capacity** | **6 Bays** | — | **`164.0 kW`** | — |
+| Constant | Value | Units | Description |
+|---|---:|---|---|
+| `RANDOM_SEED` | 100 | — | Default global seed governing reproducible dataset generation and GA execution. |
+| `SIMULATION_START_DATE` | `"2026-01-01"` | ISO Date | Start timestamp anchor for simulation runs. |
+| `SIMULATION_DAYS` | 90 | days | Primary simulation horizon length. |
+| `INTERVALS_PER_DAY` | 24 | steps/day | Number of discrete control intervals per 24-hour day. |
+| `SIMULATION_INTERVALS` | 2160 | steps | Total simulation intervals (90 × 24). |
+| `TIME_STEP_HOURS` | 1.0 | hours | Discrete simulation and dispatch interval duration (\(\Delta t\)). |
+| `FORECAST_HORIZON` | 24 | hours | Receding lookahead window length for ML forecasts and GA chromosomes. |
+| `HISTORICAL_DAYS` | 90 | days | Length of synthetic historical dataset (2,160 hourly intervals). |
+| `TRAIN_DAYS` | 60 | days | Training split duration (`TRAIN_SAMPLES = 1,440`). |
+| `VALIDATION_DAYS` | 15 | days | Validation split duration (`VALIDATION_SAMPLES = 360`). |
+| `TEST_DAYS` | 15 | days | Test split duration (`TEST_SAMPLES = 360`; `TOTAL_HISTORICAL_SAMPLES = 2,160`). |
 
 ---
 
-## 4. Electricity Tariff Structure (PUCSL EVC-2)
-Models the Sri Lankan **PUCSL EVC-2** commercial EV charging tariff (> 42 kVA bulk supply, effective `2026-01-01`), adapted to discrete 1-hour intervals:
+## 2. Microgrid Hardware & EV Charging Infrastructure Specifications
 
-| Tariff Period | Active Hours | Energy Rate (`LKR/kWh`) |
-| :--- | :--- | :--- |
-| **Peak** | `18:00 – 22:00` (4 hrs) | `70.0` |
-| **Day** | `06:00 – 18:00` (12 hrs) | `15.0` |
-| **Off-Peak** | `22:00 – 06:00` (8 hrs) | `15.0` |
+### 2.1 Solar Photovoltaic (PV) System
 
-**Supplementary Monthly Billing Parameters:**
-* **`GRID_MAX_DEMAND_CHARGE_PER_KVA`:** `1,500.0 LKR/kVA`
-* **`GRID_FIXED_CHARGE_PER_MONTH`:** `5,000.0 LKR`
-* **`GRID_SSCL_TAX_RATE`:** `0.025` (2.5% Social Security Contribution Levy)
+| Constant | Value | Units | Physical Role |
+|---|---:|---|---|
+| `PV_CAPACITY_KWP` | 60.5 | kWp | Installed DC nameplate capacity of the solar array. |
+| `PV_INVERTER_CAPACITY_KW` | 60.0 | kW | Maximum AC active power output ceiling (inverter clipping limit). |
+| `PV_SYSTEM_EFFICIENCY` | 0.95 | — | Aggregate PV system conversion efficiency factor. |
+
+### 2.2 Stationary Battery Energy Storage System (BESS)
+
+| Constant | Value | Units | Operational Constraint |
+|---|---:|---|---|
+| `BATTERY_CAPACITY_KWH` | 200.0 | kWh | Total nameplate storage capacity (\(E_{\text{batt,cap}}\)). |
+| `BATTERY_MIN_ENERGY_KWH` | 40.0 | kWh | Minimum allowable stored energy (20% of total capacity, \(E_{\text{batt,min}}\)). |
+| `BATTERY_MAX_ENERGY_KWH` | 200.0 | kWh | Maximum allowable stored energy (100% of total capacity, \(E_{\text{batt,max}}\)). |
+| `BATTERY_INITIAL_ENERGY_KWH` | 120.0 | kWh | Default initial stored energy (60% State-of-Charge, \(E_{\text{batt,init}}\)). |
+| `BATTERY_MAX_CHARGE_POWER_KW` | 100.0 | kW | Maximum continuous charging power rate. |
+| `BATTERY_MAX_DISCHARGE_POWER_KW` | 100.0 | kW | Maximum continuous discharging power rate. |
+| `BATTERY_CHARGE_EFFICIENCY` | 0.95 | — | One-way charging efficiency (\(\eta_{\text{chg}}\)). |
+| `BATTERY_DISCHARGE_EFFICIENCY` | 0.95 | — | One-way discharging efficiency (\(\eta_{\text{dis}}\); round-trip efficiency ≈ 90.25%). |
+| `BATTERY_DEGRADATION_COST_PER_KWH` | 15.0 | LKR/kWh | Throughput wear cost applied per kWh charged/discharged. |
+
+**Design justification:** Enforcing a 40.0 kWh (20%) minimum energy floor preserves emergency reserve headroom and protects battery longevity while maintaining 160.0 kWh of usable energy swing (40–200 kWh).
+
+### 2.3 Utility Grid Interconnection (CEB / LECO 11 kV / 400 V Bulk Supply)
+
+| Constant | Value | Units | Specification |
+|---|---:|---|---|
+| `GRID_TRANSFORMER_CAPACITY_KVA` | 100.0 | kVA | Dedicated step-down transformer apparent power rating. |
+| `GRID_POWER_FACTOR` | 0.85 | — | Operating power factor governing active power ceiling. |
+| `GRID_MAX_IMPORT_POWER_KW` | 85.0 | kW | Maximum active import limit (100.0 kVA × 0.85 = 85.0 kW). |
+| `GRID_EXPORT_ALLOWED` | `False` | bool | Zero-export interconnection policy (0.0 kW export). |
+
+### 2.4 Backup Diesel Generator
+
+| Constant | Value | Units | Specification |
+|---|---:|---|---|
+| `GENERATOR_STANDBY_CAPACITY_KVA` | 150.0 | kVA | Standby apparent power rating. |
+| `GENERATOR_POWER_FACTOR` | 0.80 | — | Rated generator power factor (150.0 kVA × 0.80 = 120.0 kW). |
+| `GENERATOR_PRIME_POWER_KW` | 120.0 | kW | Maximum continuous prime active power output (\(P_{\text{gen,prime}}\)). |
+| `GENERATOR_MINIMUM_OUTPUT_KW` | 24.0 | kW | Minimum stable dispatch threshold (\(P_{\text{gen,min}}\)). |
+| `GENERATOR_MINIMUM_OUTPUT_RATIO` | 0.20 | — | Derived minimum loading ratio (24.0 / 120.0 = 0.20). |
+| `GENERATOR_FUEL_PRICE_PER_LITRE` | 350.0 | LKR/L | Baseline diesel fuel price as of 2026-01-01. |
+| `GENERATOR_FUEL_CONSUMPTION_LITRES_PER_KWH` | 0.30 | L/kWh | Specific fuel consumption rate (105.0 LKR/kWh marginal fuel cost). |
+
+### 2.5 EV Charging Infrastructure
+
+| Asset Group | Constants | Per-Unit Rating | Total Capacity |
+|---|---|---:|---:|
+| DC Fast Charger | `DC_CHARGER_COUNT = 1`, `DC_CHARGER_OUTPUT_POWER_KW = 120.0`, `DC_CHARGER_EFFICIENCY = 0.94` | 120.0 kW | 120.0 kW (`TOTAL_DC_CHARGING_OUTPUT_KW`) |
+| AC Level-2 Chargers | `AC_CHARGER_COUNT = 4`, `AC_CHARGER_OUTPUT_POWER_KW = 11.0`, `AC_CHARGER_EFFICIENCY = 0.92` | 11.0 kW | 44.0 kW (`TOTAL_AC_CHARGING_OUTPUT_KW`) |
+| Station Aggregate | `TOTAL_EV_CHARGING_OUTPUT_KW`, `TOTAL_EV_BAYS = 6` | — | 164.0 kW (120.0 + 44.0 kW) |
 
 ---
 
-## 5. Genetic Algorithm & Stochastic Optimization
+## 3. PUCSL EVC-2 Electricity Tariff & Fitness Penalty Rates
 
-### GA Hyperparameters
-* **`GA_POPULATION_SIZE` (`30`):** Number of candidate schedules per generation.
-* **`GA_MAX_GENERATIONS` (`20`):** Maximum evolutionary iterations per hourly rolling-horizon run.
-* **`GA_STAGNATION_LIMIT` (`10`):** Early-stopping threshold if best fitness does not improve.
-* **`GA_TOURNAMENT_SIZE` (`3`):** Selection pressure for tournament parent selection.
-* **`GA_CROSSOVER_PROBABILITY` (`0.8`):** Probability of combining two parent chromosomes.
-* **`GA_MUTATION_PROBABILITY` (`0.1`):** Per-gene mutation rate.
-* **`GA_ELITISM_COUNT` (`2`):** Top chromosomes preserved unchanged into the next generation.
-* **Chromosome Encoding:** `24 hours × 6 decision genes/hour = 144 genes` (`GA_CHROMOSOME_LENGTH`).
+All economic parameters are denominated in Sri Lankan Rupees (LKR), structured around the Public Utilities Commission of Sri Lanka (PUCSL) EVC-2 electric vehicle charging tariff category.
 
-### Scenario-Based Uncertainty Modeling
-* **`SCENARIO_COUNT` (`5`):** Number of stochastic forecast trajectories evaluated per candidate schedule.
-* **`SCENARIO_PROBABILITY_WEIGHTS`:** Equal probability weighting `(0.20, 0.20, 0.20, 0.20, 0.20)`.
+### 3.1 PUCSL EVC-2 Tariff Structure
 
-### Fitness Function Penalties (Currency: LKR)
+| Parameter | Constant Name | Value | Units |
+|---|---|---:|---|
+| Peak Grid Import Tariff (18:30–22:30 / 18:00–21:59) | `GRID_TARIFF_PEAK_PER_KWH` | 70.0 | LKR/kWh |
+| Daytime Grid Import Tariff | `GRID_TARIFF_DAY_PER_KWH` | 15.0 | LKR/kWh |
+| Off-Peak Grid Import Tariff | `GRID_TARIFF_OFF_PEAK_PER_KWH` | 15.0 | LKR/kWh |
+| Maximum Demand Charge | `GRID_MAX_DEMAND_CHARGE_PER_KVA` | 1500.0 | LKR/kVA |
+| Monthly Fixed Charge | `GRID_FIXED_CHARGE_PER_MONTH` | 5000.0 | LKR/month |
+| SSCL Tax Rate | `GRID_SSCL_TAX_RATE` | 0.025 | 2.5% |
 
-| Penalty Constant | Value | Purpose |
-| :--- | :--- | :--- |
-| `UNSERVED_EV_ENERGY_PENALTY_PER_KWH` | `500.0 LKR/kWh` | Soft penalty (~7× peak grid tariff) discouraging EV demand curtailment. |
-| `CONSTRAINT_VIOLATION_PENALTY` | `1,000,000.0 LKR` | Hard penalty applied when physical limits (SoC, transformer, generator min/max) are breached. |
-| `TERMINAL_BATTERY_PENALTY_PER_KWH` | `75.0 LKR/kWh` | End-of-horizon SoC deficit penalty (priced above Peak grid `70 LKR` and below Diesel `105 LKR` to prevent myopic battery depletion). |
+### 3.2 Objective Function Penalty Weights
+
+| Penalty Component | Constant Name | Value | Units |
+|---|---|---:|---|
+| Unserved EV Demand Penalty | `UNSERVED_EV_ENERGY_PENALTY_PER_KWH` | 500.0 | LKR/kWh |
+| Physical Constraint Violation Penalty | `CONSTRAINT_VIOLATION_PENALTY` | 1,000,000.0 | LKR/violation |
+| Terminal Battery Reserve Shortfall Penalty | `TERMINAL_BATTERY_PENALTY_PER_KWH` | 75.0 | LKR/kWh |
+| Wasted / Unabsorbed Non-PV Energy Penalty | `WASTED_NON_PV_ENERGY_PENALTY_PER_KWH` | 250.0 | LKR/kWh |
+
+**Economic Merit-Order Insight:** Under PUCSL EVC-2 rates (15.0 LKR/kWh day/off-peak vs. 70.0 LKR/kWh peak), charging the battery during day or off-peak windows (15.0 LKR/kWh + 15.0 LKR/kWh degradation) directly undercuts the 70.0 LKR/kWh evening peak tariff. Meanwhile, running the diesel generator (0.30 L/kWh × 350.0 LKR/L = 105.0 LKR/kWh) remains substantially cheaper than incurring the 500.0 LKR/kWh unserved EV demand penalty during grid blackouts.
 
 ---
 
-## 6. Validation Function
+## 4. Genetic Algorithm & Stochastic Scenario Parameters
 
-### `validate_configuration()`
-Performs sanity assertions on system constants before running simulations:
-* Verifies dataset sample counts (`2,160`), battery SoC bounds, transformer/generator active power derating limits, scenario probability summation (`1.0`), GA chromosome length (`144`), and positive tariff rates.
-* *Note:* Currently commented out at the bottom of the file (`# validate_configuration()`). Contains a legacy check `assert SIMULATION_INTERVALS == 168` (7 days) which conflicts with `SIMULATION_DAYS = 90` (`2,160` intervals) if uncommented without updating.
+### 4.1 GA Encoding & Search Hyperparameters
+
+| Constant | Value | Description |
+|---|---:|---|
+| `GA_POPULATION_SIZE` | 30 | Number of candidate dispatch chromosomes evaluated per generation. |
+| `GA_MAX_GENERATIONS` | 40 | Maximum evolutionary generations executed per optimization run. |
+| `GA_STAGNATION_LIMIT` | 12 | Consecutive generations without fitness improvement before early stopping. |
+| `GA_TOURNAMENT_SIZE` | 3 | Number of competitors sampled in tournament parent selection. |
+| `GA_CROSSOVER_PROBABILITY` | 0.8 | Probability of recombining selected parent pairs. |
+| `GA_MUTATION_PROBABILITY` | 0.08 | Per-gene mutation probability applied to offspring. |
+| `GA_ELITISM_COUNT` | 2 | Top individuals preserved unchanged across generations. |
+| `GA_CHROMOSOME_HOURS` | 24 | Planning horizon encoded in each chromosome. |
+| `GA_GENES_PER_HOUR` | 6 | Decision variables per hour (`grid_import`, `batt_chg`, `batt_dis`, `gen_kw`, `gen_on`, `ev_kw`). |
+| `GA_CHROMOSOME_LENGTH` | 144 | Total chromosome vector length (24 × 6). |
+
+### 4.2 Stochastic Scenario Weights
+
+| Constant | Value | Description |
+|---|---|---|
+| `SCENARIO_COUNT` | 5 | Number of stochastic forecast/outage scenarios evaluated per chromosome. |
+| `SCENARIO_PROBABILITY_WEIGHTS` | `(0.20, 0.20, 0.20, 0.20, 0.20)` | Equal probability weighting (\(w_s = 0.20\) for \(s \in \{0,\dots,4\}\), summing to `1.0`). |
+
+---
+
+## 5. Import-Time Validation (`validate_configuration()`)
+
+`validate_configuration()` executes automatically whenever `config/system_config.py` is imported and enforces ten assertions:
+
+1. `SIMULATION_INTERVALS == SIMULATION_DAYS * INTERVALS_PER_DAY` (`2160 == 90 * 24`).
+2. `TOTAL_HISTORICAL_SAMPLES == 2160`.
+3. `BATTERY_MIN_ENERGY_KWH <= BATTERY_INITIAL_ENERGY_KWH <= BATTERY_MAX_ENERGY_KWH` (`40.0 <= 120.0 <= 200.0`).
+4. `BATTERY_MAX_ENERGY_KWH == BATTERY_CAPACITY_KWH` (`200.0`).
+5. `GRID_MAX_IMPORT_POWER_KW <= GRID_TRANSFORMER_CAPACITY_KVA * GRID_POWER_FACTOR` (`85.0 <= 100.0 * 0.85`).
+6. `GENERATOR_PRIME_POWER_KW <= GENERATOR_STANDBY_CAPACITY_KVA * GENERATOR_POWER_FACTOR` (`120.0 <= 150.0 * 0.80`).
+7. `len(SCENARIO_PROBABILITY_WEIGHTS) == SCENARIO_COUNT` (`5`).
+8. `abs(sum(SCENARIO_PROBABILITY_WEIGHTS) - 1.0) < 1e-9`.
+9. `GA_ELITISM_COUNT < GA_POPULATION_SIZE` (`2 < 30`) and `GA_CHROMOSOME_LENGTH == 144`.
+10. All three grid tariff rates (`GRID_TARIFF_PEAK_PER_KWH`, `GRID_TARIFF_DAY_PER_KWH`, `GRID_TARIFF_OFF_PEAK_PER_KWH`) are strictly positive.
+
+---
+
+## 6. Pipeline Integration & Overall Role
+
+`config/system_config.py` anchors every layer of the repository:
+
+| Consuming Module | Parameters Imported |
+|---|---|
+| `data/generate_dataset.py` & `ga/generate_stress_dataset.py` | Directory paths (`DATA_DIR`), horizon settings (`HISTORICAL_DAYS`, `SIMULATION_DAYS`, `INTERVALS_PER_DAY`), PV ratings (`60.5 kWp` / `60.0 kW`), and charger capacities (`120 kW` DC, `4 × 11 kW` AC). |
+| `ml/forecasting_utils.py` & Model Training | `MODEL_DIR`, `FORECAST_HORIZON`, `TRAIN_DAYS`/`VALIDATION_DAYS`/`TEST_DAYS`, and `RANDOM_SEED`. |
+| `ga/chromosome.py`, `ga/operators.py`, `ga/fitness.py`, `ga/optimizer.py` | Gene counts (`6`), hardware ceilings (`85 kW` grid, `100 kW` battery, `120 kW` diesel, `164 kW` EV), GA hyperparameters (`30` pop, `40` gen, `12` stagnation), `SCENARIO_PROBABILITY_WEIGHTS`, and penalty rates. |
+| `simulation/energy_simulator.py` | Hardware efficiencies, battery energy bounds (`40–200 kWh`), diesel fuel consumption (`0.30 L/kWh` at `350 LKR/L`), PUCSL EVC-2 tariffs (`70/15/15 LKR/kWh`), and penalty rates. |
+| `main.py`, `stress_test_optimizer.py`, `EMS_Evaluation.ipynb` | Workspace paths, horizon lengths, GA parameters, and physical/economic constants for closed-loop execution and post-run evaluation. |
+

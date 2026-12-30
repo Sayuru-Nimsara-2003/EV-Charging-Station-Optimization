@@ -1,0 +1,52 @@
+{
+    "configuration": {
+        "candidate_id": "system_config",
+        "random_seed": 100,
+        "population_size": 30,
+        "max_generations": 40,
+        "crossover_probability": 0.8,
+        "mutation_probability": 0.08,
+        "stagnation_limit": 12
+    },
+    "test_settings": {
+        "dataset_intervals": 336,
+        "independent_windows": 17,
+        "hours_per_window": 24,
+        "planning_horizon_hours": 24,
+        "optimisations_per_window": 24,
+        "total_optimisations": 408
+    },
+    "performance": {
+        "total_ga_runtime_seconds": 4483.308430199977,
+        "mean_ga_runtime_seconds": 10.988501054411708,
+        "sum_of_weighted_unserved_ev_kwh": 42304.861080101204
+    },
+    "charger_availability": {
+        "dc_charger_1": {
+            "total_available_hours": 290,
+            "total_unavailable_hours": 46,
+            "availability_percent": 86.30952380952381
+        },
+        "ac_charger_1": {
+            "total_available_hours": 322,
+            "total_unavailable_hours": 14,
+            "availability_percent": 95.83333333333334
+        },
+        "ac_charger_2": {
+            "total_available_hours": 320,
+            "total_unavailable_hours": 16,
+            "availability_percent": 95.23809523809523
+        },
+        "ac_charger_3": {
+            "total_available_hours": 318,
+            "total_unavailable_hours": 18,
+            "availability_percent": 94.64285714285714
+        },
+        "ac_charger_4": {
+            "total_available_hours": 316,
+            "total_unavailable_hours": 20,
+            "availability_percent": 94.04761904761905
+        }
+    },
+    "output_directory": "D:\\Yr4\\CI CW\\EV-Charging-Station-Optimization\\results\\optimizer_stress_tests_24h"
+}

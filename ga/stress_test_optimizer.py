@@ -8,6 +8,7 @@ import time
 import numpy as np
 import pandas as pd
 import main as pipeline
+from ga import generate_stress_dataset as stress_gen
 
 from config import system_config as cfg
 from ga.chromosome import (
@@ -32,9 +33,13 @@ BEST_CROSSOVER_PROBABILITY = cfg.GA_CROSSOVER_PROBABILITY
 BEST_MUTATION_PROBABILITY = cfg.GA_MUTATION_PROBABILITY
 BEST_STAGNATION_LIMIT = cfg.GA_STAGNATION_LIMIT
 
-TEST_WINDOW_HOURS = 12
+# 24-hour window captures full off-peak pre-charging, long 6-12h outages, and evening peak TOU
+TEST_WINDOW_HOURS = 24
+PRE_EVENT_LEAD_HOURS = 8
+MIN_WINDOW_GAP_HOURS = 12
+
 PLANNING_HORIZON_HOURS = cfg.FORECAST_HORIZON
-RANDOM_WINDOWS = 3
+RANDOM_WINDOWS = 2
 TEST_SEED = cfg.RANDOM_SEED
 
 AVAILABILITY_COLUMNS = [
@@ -348,12 +353,13 @@ def optimize_dispatch(
         else:
             generations_without_improvement += 1
 
-        history.append({
-            "generation": generation + 1,
-            "best_fitness": generation_best_fitness,
-            "mean_fitness": generation_mean_fitness,
-            "global_best_fitness": best_fitness,
+        history.append({"generation": generation + 1,
+        "best_fitness": generation_best_fitness,
+        "mean_fitness": generation_mean_fitness,
+        "global_best_fitness": best_fitness,
         })
+
+
 
         if verbose and (
             generation == 0
@@ -370,14 +376,12 @@ def optimize_dispatch(
         # ----------------------------------------------------
         # Early stopping
         # ----------------------------------------------------
-
         if generations_without_improvement >= stagnation_limit:
             if verbose:
                 print(
                     "\nEarly stopping: no improvement for "
                     f"{stagnation_limit} generations."
                 )
-
             break
 
         if generation == max_generations - 1:
@@ -386,7 +390,6 @@ def optimize_dispatch(
         # ----------------------------------------------------
         # Elitism
         # ----------------------------------------------------
-
         elite_indices = np.argsort(fitness_values)[:elitism_count]
 
         new_population = [
@@ -404,7 +407,6 @@ def optimize_dispatch(
         # ----------------------------------------------------
         # Generate offspring
         # ----------------------------------------------------
-
         while len(new_population) < population_size:
             parent1 = tournament_selection(
                 population,
@@ -450,7 +452,6 @@ def optimize_dispatch(
     # ========================================================
     # Final result
     # ========================================================
-
     if best_chromosome is None or best_evaluation is None:
         raise RuntimeError("GA did not produce a valid solution.")
 
@@ -562,7 +563,7 @@ def normalize_failure_events(events):
 
 
 # ============================================================
-# Scenario selection
+# Scenario selection (24-hour full-day windows)
 # ============================================================
 
 def select_test_windows(simulation_data, events):
@@ -572,12 +573,24 @@ def select_test_windows(simulation_data, events):
     max_start = len(data) - TEST_WINDOW_HOURS
 
     if max_start < 0:
-        raise ValueError("Simulation dataset is shorter than 12 hours.")
+        raise ValueError(
+            f"Simulation dataset ({len(data)} hrs) is shorter than "
+            f"{TEST_WINDOW_HOURS} hours."
+        )
 
     windows = {}
 
     def add_window(start_index, label):
         start_index = int(np.clip(start_index, 0, max_start))
+
+        # Merge into an existing 24-hour window if start indices are close
+        # so compound events in the same day are evaluated together
+        for existing_start in list(windows.keys()):
+            if abs(existing_start - start_index) < MIN_WINDOW_GAP_HOURS:
+                if label not in windows[existing_start]["labels"]:
+                    windows[existing_start]["labels"].append(label)
+                return
+
         start_time = timestamps.iloc[start_index]
 
         if start_index not in windows:
@@ -590,7 +603,8 @@ def select_test_windows(simulation_data, events):
         if label not in windows[start_index]["labels"]:
             windows[start_index]["labels"].append(label)
 
-    # Every recorded failure event, including announced events.
+    # Every recorded failure event, anchored 8 hours before onset
+    # to capture pre-charging, long 6-12h outages, and recovery
     for _, event in events.iterrows():
         matching = np.flatnonzero(
             timestamps >= event["start_time"]
@@ -600,19 +614,17 @@ def select_test_windows(simulation_data, events):
             continue
 
         event_index = int(matching[0])
-
         announced = int(event["announced"]) == 1
         component = str(event["component"])
-        outage_class = str(event["outage_class"])
 
         label = (
             f"{'announced' if announced else 'unannounced'}_"
-            f"{component}_{outage_class}"
+            f"{component}"
         )
 
-        add_window(event_index - 6, label)
+        add_window(event_index - PRE_EVENT_LEAD_HOURS, label)
 
-    # Highest EV demand over a 12-hour period.
+    # Highest EV demand over a full 24-hour period.
     ev_rolling = (
         data["ev_demand_kwh"]
         .rolling(TEST_WINDOW_HOURS)
@@ -623,9 +635,9 @@ def select_test_windows(simulation_data, events):
         ev_rolling.idxmax() - TEST_WINDOW_HOURS + 1
     )
 
-    add_window(high_demand_index, "high_ev_demand")
+    add_window(high_demand_index, "high_ev_demand_24h")
 
-    # Lowest solar generation over a 12-hour period.
+    # Lowest solar generation over a full 24-hour period.
     solar_rolling = (
         data["solar_generation_kwh"]
         .rolling(TEST_WINDOW_HOURS)
@@ -636,9 +648,9 @@ def select_test_windows(simulation_data, events):
         solar_rolling.idxmin() - TEST_WINDOW_HOURS + 1
     )
 
-    add_window(low_solar_index, "low_solar_generation")
+    add_window(low_solar_index, "low_solar_generation_24h")
 
-    # Find normal operation periods without failures.
+    # Find normal operation periods without failures (if any exist).
     availability_columns = list(
         AVAILABILITY_DATA_COLUMNS.values()
     )
@@ -655,7 +667,6 @@ def select_test_windows(simulation_data, events):
         ).all()
 
         window_start = timestamps.iloc[index]
-
         window_end = window_start + pd.Timedelta(
             hours=TEST_WINDOW_HOURS
         )
@@ -673,15 +684,18 @@ def select_test_windows(simulation_data, events):
             len(normal_candidates) // 2
         ]
 
-        add_window(normal_index, "normal_operation")
+        add_window(normal_index, "normal_operation_24h")
 
-    # Reproducible random samples.
+    # Reproducible random 24-hour samples.
     rng = np.random.default_rng(TEST_SEED)
 
     available_indices = [
         index
         for index in range(max_start + 1)
-        if index not in windows
+        if all(
+            abs(index - existing) >= MIN_WINDOW_GAP_HOURS
+            for existing in windows
+        )
     ]
 
     if available_indices:
@@ -697,7 +711,7 @@ def select_test_windows(simulation_data, events):
         )
 
         for index in selected:
-            add_window(index, "random_sample")
+            add_window(index, "random_sample_24h")
 
     selected_windows = sorted(
         windows.values(),
@@ -705,19 +719,20 @@ def select_test_windows(simulation_data, events):
     )
 
     print("\n" + "=" * 70)
-    print("SCENARIO TEST WINDOWS")
+    print(f"SCENARIO TEST WINDOWS ({TEST_WINDOW_HOURS}-HOUR FULL DAY)")
     print("=" * 70)
 
     for number, window in enumerate(selected_windows, start=1):
+        end_time = window["start_time"] + pd.Timedelta(hours=TEST_WINDOW_HOURS)
+
         print(
-            f"{number:02d}. {window['start_time']} | "
+            f"{number:02d}. {window['start_time']} -> {end_time} | "
             f"{', '.join(window['labels'])}"
         )
 
-    print("\nTotal independent windows:", len(selected_windows))
+    print("\nTotal independent 24h windows:", len(selected_windows))
 
     return selected_windows
-
 
 # ============================================================
 # Charger availability metrics
@@ -728,13 +743,11 @@ def calculate_charger_availability(window_data):
 
     for charger, column in CHARGER_DATA_COLUMNS.items():
         availability_values = window_data[column].astype(int)
-
         available_hours = int(availability_values.sum())
         unavailable_hours = len(window_data) - available_hours
 
         metrics[f"{charger}_available_hours"] = available_hours
         metrics[f"{charger}_unavailable_hours"] = unavailable_hours
-
         metrics[f"{charger}_availability_percent"] = (
             available_hours / len(window_data) * 100
         )
@@ -746,15 +759,12 @@ def calculate_charger_availability(window_data):
     metrics["total_available_charger_hours"] = int(
         availability_matrix.sum()
     )
-
     metrics["mean_available_chargers"] = float(
         availability_matrix.sum(axis=1).mean()
     )
-
     metrics["all_chargers_available_hours"] = int(
         (availability_matrix == 1).all(axis=1).sum()
     )
-
     metrics["no_chargers_available_hours"] = int(
         (availability_matrix == 0).all(axis=1).sum()
     )
@@ -811,7 +821,6 @@ def create_test_availability(
             event["start_time"],
             current_timestamp,
         )
-
         outage_end = event["end_time"]
 
         outage_mask = (
@@ -858,36 +867,40 @@ def update_estimated_battery_energy(
 # ============================================================
 
 def run_monthly_scenario_tests():
+    print("\n" + "=" * 70)
+    print("STEP 1: GENERATING RIGOROUS STRESS-TEST DATASET")
+    print("=" * 70)
+
+    stress_gen.main()
 
     print("\n" + "=" * 70)
-    print("GA SCENARIO COMPATIBILITY TEST (system_config.py PARAMETERS)")
+    print("STEP 2: GA FULL-DAY STRESS TESTING (system_config.py PARAMETERS)")
     print("=" * 70)
 
     # --------------------------------------------------------
-    # Load datasets
+    # Load historical data (for forecasting lookback) & stress data
     # --------------------------------------------------------
-
     historical_data = pipeline.load_dataset(
         pipeline.HISTORICAL_FILE
     )
 
-    simulation_data = pipeline.load_dataset(
-        pipeline.SIMULATION_FILE
-    )
+    stress_dir = Path(stress_gen.OUTPUT_DIR)
+    stress_sim_file = stress_dir / "simulation_hourly.csv"
+    events_file = stress_dir / "simulation_events.csv"
 
-    dataset_directory = Path(pipeline.DATA_DIR)
-
-    events_file = dataset_directory / "simulation_events.csv"
+    if not stress_sim_file.exists():
+        raise FileNotFoundError(stress_sim_file)
 
     if not events_file.exists():
         raise FileNotFoundError(events_file)
 
+    simulation_data = pipeline.load_dataset(stress_sim_file)
     raw_events = pd.read_csv(events_file)
     events = normalize_failure_events(raw_events)
 
     if simulation_data.empty or events.empty:
         raise ValueError(
-            "Simulation data or failure-event data is empty."
+            "Stress simulation data or failure-event data is empty."
         )
 
     for column in AVAILABILITY_DATA_COLUMNS.values():
@@ -899,7 +912,6 @@ def run_monthly_scenario_tests():
     # --------------------------------------------------------
     # Validate simulation timeline
     # --------------------------------------------------------
-
     simulation_data = simulation_data.sort_values(
         "timestamp"
     ).reset_index(drop=True)
@@ -933,7 +945,6 @@ def run_monthly_scenario_tests():
             "One or more failure events have invalid time intervals."
         )
 
-    # Validate charger availability values.
     for column in CHARGER_DATA_COLUMNS.values():
         values = simulation_data[column].dropna().unique()
 
@@ -950,7 +961,6 @@ def run_monthly_scenario_tests():
     # --------------------------------------------------------
     # Load forecasting models
     # --------------------------------------------------------
-
     (
         solar_model,
         ev_model,
@@ -963,18 +973,16 @@ def run_monthly_scenario_tests():
     print("EV features:", len(ev_features))
 
     # --------------------------------------------------------
-    # Select test windows
+    # Select 24-hour test windows
     # --------------------------------------------------------
-
     windows = select_test_windows(
         simulation_data,
         events,
     )
 
     output_directory = (
-        Path(cfg.RESULTS_DIR) / "optimizer_stress_tests"
+        Path(cfg.RESULTS_DIR) / "optimizer_stress_tests_24h"
     )
-
     output_directory.mkdir(
         parents=True,
         exist_ok=True,
@@ -989,9 +997,8 @@ def run_monthly_scenario_tests():
     total_runtime = 0.0
 
     # --------------------------------------------------------
-    # Independently test each window
+    # Independently test each 24-hour window
     # --------------------------------------------------------
-
     for window_number, window in enumerate(windows, start=1):
         start_index = window["start_index"]
 
@@ -1002,14 +1009,13 @@ def run_monthly_scenario_tests():
         window_start = pd.Timestamp(
             window["start_time"]
         )
-
         window_end = window_start + pd.Timedelta(
             hours=TEST_WINDOW_HOURS
         )
 
         print("\n" + "=" * 70)
         print(
-            f"WINDOW {window_number}/{len(windows)}"
+            f"WINDOW {window_number}/{len(windows)} (24-HOUR STRESS RUN)"
         )
         print("=" * 70)
         print("Start:", window_start)
@@ -1089,7 +1095,6 @@ def run_monthly_scenario_tests():
             # ------------------------------------------------
             # Generate rolling 24-hour ML forecast
             # ------------------------------------------------
-
             forecast, future_timestamps = (
                 pipeline.generate_rolling_forecast(
                     history=history,
@@ -1125,7 +1130,6 @@ def run_monthly_scenario_tests():
             # ------------------------------------------------
             # Build component availability horizon
             # ------------------------------------------------
-
             component_availability = create_test_availability(
                 current_row=current_row,
                 current_timestamp=current_timestamp,
@@ -1136,7 +1140,6 @@ def run_monthly_scenario_tests():
             # ------------------------------------------------
             # Generate optimisation scenarios
             # ------------------------------------------------
-
             scenarios = pipeline.generate_rolling_scenarios(
                 forecast=forecast,
                 simulation_data=simulation_data,
@@ -1152,7 +1155,6 @@ def run_monthly_scenario_tests():
             # ------------------------------------------------
             # Run GA optimiser
             # ------------------------------------------------
-
             ga_start = time.perf_counter()
 
             result = optimize_dispatch(
@@ -1178,7 +1180,6 @@ def run_monthly_scenario_tests():
             # ------------------------------------------------
             # Extract first-hour action
             # ------------------------------------------------
-
             first_dispatch = dispatch.iloc[0]
 
             next_battery_energy = update_estimated_battery_energy(
@@ -1238,7 +1239,6 @@ def run_monthly_scenario_tests():
             # ------------------------------------------------
             # Record convergence
             # ------------------------------------------------
-
             for convergence in result["history"]:
                 convergence_records.append({
                     "window": window_number,
@@ -1251,22 +1251,18 @@ def run_monthly_scenario_tests():
                 "Best fitness:",
                 f"{result['best_fitness']:,.2f}",
             )
-
             print(
                 "Weighted operating cost:",
                 f"{record['weighted_operating_cost']:,.2f}",
             )
-
             print(
                 "Weighted unserved EV:",
                 f"{record['weighted_unserved_ev_kwh']:.2f} kWh",
             )
-
             print(
                 "Available chargers:",
                 f"{available_charger_count}/5",
             )
-
             print(
                 "GA runtime:",
                 f"{ga_runtime:.2f} seconds",
@@ -1285,15 +1281,12 @@ def run_monthly_scenario_tests():
     # ========================================================
     # Save optimisation results
     # ========================================================
-
     optimisation_df = pd.DataFrame(
         optimisation_records
     )
-
     convergence_df = pd.DataFrame(
         convergence_records
     )
-
     charger_window_df = pd.DataFrame(
         window_charger_records
     )
@@ -1301,11 +1294,9 @@ def run_monthly_scenario_tests():
     optimisation_path = (
         output_directory / "optimisation_results.csv"
     )
-
     convergence_path = (
         output_directory / "convergence_history.csv"
     )
-
     charger_window_path = (
         output_directory / "charger_availability.csv"
     )
@@ -1314,12 +1305,10 @@ def run_monthly_scenario_tests():
         optimisation_path,
         index=False,
     )
-
     convergence_df.to_csv(
         convergence_path,
         index=False,
     )
-
     charger_window_df.to_csv(
         charger_window_path,
         index=False,
@@ -1328,7 +1317,6 @@ def run_monthly_scenario_tests():
     # ========================================================
     # Scenario-level summary
     # ========================================================
-
     summary_df = (
         optimisation_df
         .groupby("scenario", as_index=False)
@@ -1386,7 +1374,6 @@ def run_monthly_scenario_tests():
     # ========================================================
     # Final report
     # ========================================================
-
     report = {
         "configuration": {
             "candidate_id": "system_config",
@@ -1447,28 +1434,23 @@ def run_monthly_scenario_tests():
     # ========================================================
     # Final console summary
     # ========================================================
-
     print("\n" + "=" * 70)
-    print("MONTHLY SCENARIO TESTING COMPLETED")
+    print("24-HOUR STRESS SCENARIO TESTING COMPLETED")
     print("=" * 70)
-    print("Independent windows:", len(windows))
+    print("Independent 24h windows:", len(windows))
     print("Optimisation runs:", len(optimisation_df))
     print("Total GA runtime:", f"{total_runtime:.2f} seconds")
-
     print(
         "Average GA runtime:",
         f"{optimisation_df['ga_runtime_seconds'].mean():.2f} seconds",
     )
-
     print("Results:", optimisation_path)
     print("Convergence:", convergence_path)
     print("Charger availability:", charger_window_path)
     print("Scenario summary:", summary_path)
     print("Report:", report_path)
-
     print("\nScenario summary:")
     print(summary_df.to_string(index=False))
-
     print("\nCharger availability across selected windows:")
     print(charger_window_df.to_string(index=False))
 
